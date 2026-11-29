@@ -44,6 +44,8 @@ public class MainMenu extends JPanel {
     private final PreviewValueLabel plun = new PreviewValueLabel("プルン");
     /** 労働効率表示。 */
     private final PreviewValueLabel workEfficiency = new PreviewValueLabel("労働効率");
+    /** 鍛錬画面と同じ順序で表示する戦闘能力値。 */
+    private final EnumMap<TrainingAbility, JLabel> battleAbilityLabels = new EnumMap<>(TrainingAbility.class);
     /** 体力表示。 */
     private final PreviewGauge hp = meter(GameSession.MAX_HP, new Color(224, 113, 126));
     /** 残り時間表示。 */
@@ -103,7 +105,7 @@ public class MainMenu extends JPanel {
         refresh();
     }
 
-    /** 日付と資源を左側へ配置する。 */
+    /** 日付・資源・鍛錬対象の能力を左側へ配置する。 */
     private JPanel createStatus() {
         JPanel panel = paper();
         panel.setPreferredSize(new Dimension(205, 0));
@@ -112,8 +114,20 @@ public class MainMenu extends JPanel {
                 label("HP", 18), hp, label("残り時間", 18), hours, plun, workEfficiency}) {
             item.setAlignmentX(Component.LEFT_ALIGNMENT);
             panel.add(item);
-            panel.add(Box.createVerticalStrut(22));
+            panel.add(Box.createVerticalStrut(12));
         }
+        JPanel abilities = new JPanel(new GridLayout(0, 1, 0, 8));
+        abilities.setOpaque(false);
+        abilities.setAlignmentX(Component.LEFT_ALIGNMENT);
+        for (TrainingAbility ability : TrainingAbility.values()) {
+            if (ability == TrainingAbility.WORK_EFFICIENCY) continue;
+            JLabel value = label(ability.title, 18);
+            battleAbilityLabels.put(ability, value);
+            abilities.add(value);
+        }
+        abilities.setMaximumSize(new Dimension(Integer.MAX_VALUE, abilities.getPreferredSize().height));
+        panel.add(abilities);
+        panel.add(Box.createVerticalStrut(12));
         panel.add(Box.createVerticalGlue());
         panel.add(label("ぷるぷるサバイバル", 15));
         return panel;
@@ -477,6 +491,7 @@ public class MainMenu extends JPanel {
         statusInitialized = true;
         plun.showValue(session.getPlun());
         workEfficiency.showValue(session.getWorkEfficiency());
+        battleAbilityLabels.forEach((ability, value) -> value.setText(ability.title + "   " + session.abilityValue(ability)));
         progress.setText("<html>" + (session.getObjectiveDescription() + "\n\n" + session.getEventDescription()).replace("\n", "<br>") + "</html>");
         buttons.forEach((action, button) -> {
             if (action == Action.WORK) {
