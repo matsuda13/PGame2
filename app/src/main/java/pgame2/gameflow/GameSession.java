@@ -9,6 +9,11 @@ import java.util.random.RandomGenerator;
 import pgame2.battle.SimpleBattle;
 import pgame2.battle.AutoBattle;
 import pgame2.battle.BattleStats;
+import pgame2.battle.BattleAbilities;
+import pgame2.battle.BattleEncounter;
+import pgame2.battle.BattleFighter;
+import pgame2.battle.BattleStrategy;
+import pgame2.battle.EnemyCatalog;
 import pgame2.event.SituationEvents;
 import pgame2.common.ModifierContext;
 import pgame2.effect.EffectTarget;
@@ -63,6 +68,10 @@ public class GameSession {
     private final SimpleBattle battle = new SimpleBattle();
     /** 主人公の戦闘能力。鍛錬時に更新する。 */
     private BattleStats battleStats = BattleStats.INITIAL;
+    /** 戦法選択から結果確認まで保持する遭遇情報。 */
+    private BattleEncounter pendingEncounter;
+    /** 直近の戦闘による通常HP損失。 */
+    private int lastBattleHpLoss;
     /** 結果確認を待っている戦闘。 */
     private AutoBattle pendingBattle;
     /** 状況変化の管理。 */
@@ -159,7 +168,7 @@ public class GameSession {
                 ? "" : "実行可能な労働がありません";
         if (action == Action.TRAIN) return trainingUnavailableReason(TrainingAbility.WORK_EFFICIENCY, action.hours);
         if (isGameOver()) return "ゲームオーバーです";
-        if (pendingBattle != null) return "戦闘結果を確認してください";
+        if (hasPendingEncounter()) return "戦闘結果を確認してください";
         Effects effect = effects(action);
         if (BigDecimal.valueOf(hours).compareTo(effect.hours()) < 0
                 && !(hours > 0 && items.allowsOvertime())) return "時間が足りません";
@@ -237,7 +246,7 @@ public class GameSession {
     /** 候補・資源・戦闘待ちを開始直前にも検証する。 */
     public String workUnavailableReason(Work work) {
         if (isGameOver()) return "ゲームオーバーです";
-        if (pendingBattle != null) return "戦闘結果を確認してください";
+        if (hasPendingEncounter()) return "戦闘結果を確認してください";
         if (work == null) return "労働を選択してください";
         if (!dailyWork.contains(work)) return "本日の候補ではありません";
         if (hours < work.hours() && !(hours > 0 && items.allowsOvertime())) return "時間が足りません";
@@ -254,10 +263,12 @@ public class GameSession {
         hp -= preview.hpCost();
         changePlun(BigDecimal.valueOf(preview.reward()));
         battleMessage = "";
+        lastBattleHpLoss = 0;
         boolean encountered = work.danger() > 0 && battle.occurs(random, BigDecimal.valueOf(preview.battleChance()));
         if (encountered) {
-            pendingBattle = new AutoBattle(battleStats, BattleStats.INITIAL);
-            battleMessage = "帰り道でトカゲ戦士に遭遇した！";
+            var enemy = EnemyCatalog.draw(work.danger(), random);
+            pendingEncounter = new BattleEncounter(new BattleFighter("主人公", hp, battleStats, BattleAbilities.NONE), maxHp, enemy);
+            battleMessage = "帰り道で" + enemy.fighter().name() + "に遭遇した！";
         }
         WorkResult result = new WorkResult(work, day, preview.hours(), preview.hpCost(), preview.reward(), encountered);
         items.workCompleted();
@@ -293,7 +304,7 @@ public class GameSession {
     public String trainingUnavailableReason(TrainingAbility ability, int duration) {
         if (ability == null) return "能力を選択してください";
         if (isGameOver()) return "ゲームオーバーです";
-        if (pendingBattle != null) return "戦闘結果を確認してください";
+        if (hasPendingEncounter()) return "戦闘結果を確認してください";
         if (duration < 1) return "1時間以上を指定してください";
         if (duration > hours || duration > getDailyHours()) return "時間が足りません";
         return "";
@@ -324,7 +335,7 @@ public class GameSession {
 
     /** 死亡判定を優先し、実行可能な行動がなくなったら日を終了する。 */
     public boolean shouldEndDay() {
-        if (isGameOver() || pendingBattle != null) return false;
+        if (isGameOver() || hasPendingEncounter()) return false;
         if (trainingUnavailableReason(TrainingAbility.WORK_EFFICIENCY, 1).isEmpty()) return false;
         for (Action action : Action.values()) {
             if (unavailableReason(action).isEmpty()) return false;
@@ -335,7 +346,7 @@ public class GameSession {
     /** 当日の期限判定後、翌日の状況と日次効果を適用する。 */
     public void nextDay() {
         if (isGameOver()) throw new IllegalStateException("ゲームオーバー後は翌日に進めません");
-        if (pendingBattle != null) throw new IllegalStateException("戦闘結果を確認してください");
+        if (hasPendingEncounter()) throw new IllegalStateException("戦闘結果を確認してください");
         finishDay();
         if (isGameOver()) return;
         day++;
@@ -446,7 +457,7 @@ public class GameSession {
     /** 支払い直前にも購入可否を確認する。 */
     public String purchaseUnavailableReason(Item item) {
         if (isGameOver()) return "ゲームオーバーです";
-        if (pendingBattle != null) return "戦闘結果を確認してください";
+        if (hasPendingEncounter()) return "戦闘結果を確認してください";
         if (owns(item)) return "購入済みです";
         if (!shopItems(item.traveler()).contains(item)) return "この商品は販売されていません";
         if (plun < item.price()) return "プルンが足りません";
@@ -465,12 +476,44 @@ public class GameSession {
     public BattleStats getBattleStats() { return battleStats; }
     public AutoBattle getPendingBattle() { return pendingBattle; }
 
-    /** 勝敗の確認後に進行を解放する。通常HP・報酬には影響しない。 */
+    public BattleEncounter getPendingEncounter() { return pendingEncounter; }
+    public boolean hasPendingEncounter() { return pendingEncounter != null; }
+    public int getLastBattleHpLoss() { return lastBattleHpLoss; }
+
+    /** 戦法を確定し、本番開始または累積消費に含めないプルン放棄を実行する。 */
+    public void chooseBattleStrategy(BattleStrategy strategy) {
+        if (pendingEncounter == null || pendingBattle != null)
+            throw new IllegalStateException("戦法を選択できる遭遇がありません");
+        if (!pendingEncounter.canChoose(strategy)) throw new IllegalArgumentException("選択できない戦法です");
+        if (strategy == BattleStrategy.ABANDON_PLUN) {
+            int before = plun;
+            plun /= 2;
+            battleMessage = pendingEncounter.enemy().fighter().name() + "との戦闘を回避した。"
+                    + (before - plun) + " PLNを放棄。通常HP損失 0。";
+            pendingEncounter = null;
+        } else {
+            pendingBattle = pendingEncounter.start(strategy, random);
+        }
+    }
+
+    /** 終了結果を一度だけ通常HPへ反映して、ゲーム進行を解放する。 */
     public void confirmBattleResult() {
         if (pendingBattle == null || !pendingBattle.isFinished())
             throw new IllegalStateException("戦闘が終了していません");
-        battleMessage = pendingBattle.playerWon() ? "トカゲ戦士との戦闘に勝利した！" : "トカゲ戦士との戦闘に敗北した。";
+        int after = pendingEncounter.player().normalHpAfter(pendingBattle.playerHp(), pendingEncounter.normalMaxHp());
+        lastBattleHpLoss = pendingEncounter.player().normalHp() - after;
+        hp = after;
+        String result = switch (pendingBattle.outcome()) {
+            case VICTORY -> "勝利した！";
+            case DEFEAT -> "敗北した。";
+            case ESCAPED -> "逃走に成功した。";
+            case DRAW -> "引き分け。互いの実力を認め、軽くハグして帰宅した。";
+            case ONGOING -> throw new IllegalStateException("戦闘が終了していません");
+        };
+        battleMessage = pendingEncounter.enemy().fighter().name() + "との戦闘：" + result
+                + " 通常HP損失 " + lastBattleHpLoss + "。";
         pendingBattle = null;
+        pendingEncounter = null;
     }
 
     public String getBattleMessage() { return battleMessage; }

@@ -18,7 +18,7 @@ class ProgressionTest {
     }
 
     @Test
-    void battleChanceBoundariesAndIndependentHp() {
+    void battleChanceBoundariesAndEscapeCompletion() {
         SimpleBattle battle = new SimpleBattle();
         assertTrue(battle.occurs(fixed(9), 0));
         assertFalse(battle.occurs(fixed(10), 0));
@@ -31,9 +31,12 @@ class ProgressionTest {
         assertEquals(75, game.getHp());
         assertEquals(130, game.getPlun());
         assertEquals(8, game.getHours());
+        assertNotNull(game.getPendingEncounter());
+        assertNull(game.getPendingBattle());
+        game.chooseBattleStrategy(pgame2.battle.BattleStrategy.ESCAPE);
         var first = game.getPendingBattle();
         assertNotNull(first);
-        assertEquals(100, first.playerHp());
+        assertEquals(150, first.playerHp());
         assertFalse(game.shouldEndDay());
         assertThrows(IllegalStateException.class, game::nextDay);
         assertThrows(IllegalStateException.class, () -> game.execute(REST));
@@ -44,15 +47,17 @@ class ProgressionTest {
         assertThrows(IllegalStateException.class, game::nextDay);
         game.confirmBattleResult();
         assertNull(game.getPendingBattle());
-        assertTrue(game.getBattleMessage().contains("勝利"));
+        assertTrue(game.getBattleMessage().contains("逃走"));
         assertThrows(IllegalStateException.class, game::confirmBattleResult);
         game.work(game.getDailyWork().getFirst());
+        game.chooseBattleStrategy(pgame2.battle.BattleStrategy.ESCAPE);
         assertNotSame(first, game.getPendingBattle());
         assertEquals(100, game.getPendingBattle().playerHp());
         game.getPendingBattle().advanceTo(100);
         game.confirmBattleResult();
         game.work(game.getDailyWork().getFirst());
         assertFalse(game.shouldEndDay());
+        game.chooseBattleStrategy(pgame2.battle.BattleStrategy.ESCAPE);
         game.getPendingBattle().advanceTo(100);
         game.confirmBattleResult();
         assertTrue(game.shouldEndDay());

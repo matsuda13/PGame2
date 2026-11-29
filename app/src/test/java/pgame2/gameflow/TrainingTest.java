@@ -88,7 +88,7 @@ class TrainingTest {
         assertThrows(IllegalStateException.class, () -> game.train(ATTACK, 2));
         assertThrows(IllegalStateException.class, () -> game.train(ATTACK, 0));
         assertEquals(100, game.getHp());
-        assertEquals(10, game.getBattleStats().attack());
+        assertEquals(20, game.getBattleStats().attack());
         assertEquals("", game.unavailableReason(GameSession.Action.WORK));
         game.train(ATTACK, 1);
         assertEquals(0, game.getHours());
@@ -100,11 +100,13 @@ class TrainingTest {
         GameSession game = game(0);
         for (TrainingAbility ability : TrainingAbility.values()) game.train(ability, 1);
         game.work(game.getDailyWork().getFirst());
+        assertThrows(IllegalStateException.class, () -> game.train(SPEED, 1));
+        game.chooseBattleStrategy(pgame2.battle.BattleStrategy.FIGHT);
         var battle = game.getPendingBattle();
         assertNotNull(battle);
-        assertEquals(new BattleStats(11, 11, 101, 51), battle.player());
+        assertEquals(new BattleStats(21, 11, 11, 76), battle.player());
         assertEquals(BattleStats.INITIAL, battle.enemy());
-        assertEquals(101, battle.playerHp());
+        assertEquals(105, battle.playerHp());
         assertThrows(IllegalStateException.class, () -> game.train(SPEED, 1));
     }
     /** 死亡する鍛錬でも適用済みの教本は使用済みにする。 */

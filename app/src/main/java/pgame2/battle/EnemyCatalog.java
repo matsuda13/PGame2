@@ -1,0 +1,36 @@
+package pgame2.battle;
+
+import java.util.List;
+import java.util.random.RandomGenerator;
+
+/** 主人公の成長によって変動しない敵マスタ。 */
+public final class EnemyCatalog {
+    /** 表示情報と遭遇危険度。画像未用意の場合は枠のみ表示する。 */
+    public record Enemy(int danger, BattleFighter fighter, String description, String imageName) { }
+    /** 初期の全敵は危険度1・通常HP100とする暫定設定。 */
+    public static final List<Enemy> ALL = List.of(
+            new Enemy(1, new BattleFighter("トカゲ戦士", 100, new BattleStats(20, 10, 10, 75), BattleAbilities.NONE),
+                    "槍を持つ小さな戦士。", "enemy.png"),
+            enemy("甲羅ガメ", 20, 30, 8, 50, new BattleAbilities(2, 0, 0, 0, 0, 0), "防御力と堅牢を備えた重装型。"),
+            enemy("コケキノコ", 17, 10, 8, 65, new BattleAbilities(0, 2, 0, 0, 0, 0), "傷を少しずつ回復する持久戦型。"),
+            enemy("小鬼の斥候", 16, 5, 6, 85, new BattleAbilities(0, 0, 3, 0, 0, 0), "素早い攻撃と定期的な強撃。"),
+            enemy("暴れイノシシ", 14, 5, 8, 80, new BattleAbilities(0, 0, 0, 2, 0, 0), "長期戦ほど攻撃力が上昇する。"),
+            enemy("突撃カブトムシ", 20, 10, 8, 65, new BattleAbilities(0, 0, 0, 0, 2, 0), "最初の一撃が強烈。"),
+            enemy("トゲハリネズミ", 17, 10, 8, 65, new BattleAbilities(0, 0, 0, 0, 0, 2), "攻撃を受けると反撃する。"));
+
+    private EnemyCatalog() { }
+
+    /** 個体差のない初期敵を作る。 */
+    private static Enemy enemy(String name, int attack, int defense, int toughness, int speed,
+                               BattleAbilities abilities, String description) {
+        return new Enemy(1, new BattleFighter(name, 100, new BattleStats(attack, defense, toughness, speed), abilities),
+                description, null);
+    }
+
+    /** 労働の危険度以下の敵から均等に一体選ぶ。 */
+    public static Enemy draw(int danger, RandomGenerator random) {
+        var candidates = ALL.stream().filter(enemy -> enemy.danger() <= danger).toList();
+        if (candidates.isEmpty()) throw new IllegalArgumentException("この危険度では敵が出現しません");
+        return candidates.get(random.nextInt(candidates.size()));
+    }
+}

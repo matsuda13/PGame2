@@ -16,6 +16,8 @@ public final class BattleDialog extends JDialog {
     private static final Color PAPER = new Color(250, 246, 230), INK = new Color(76, 66, 50);
     /** 観戦対象の戦闘。 */
     private final AutoBattle battle;
+    /** 敵固有の説明と素材。 */
+    private final EnemyCatalog.Enemy enemy;
     /** 固定領域内に表示する戦闘ログ。 */
     private final JTextArea log = new JTextArea();
     /** 主人公と敵の現在値。 */
@@ -32,11 +34,12 @@ public final class BattleDialog extends JDialog {
     private final Timer timer = new Timer(1000 / 60, event -> tick());
 
     /** 主人公情報、戦闘風景、ログ、敵情報の4領域を組み立てる。 */
-    public BattleDialog(Window owner, AutoBattle battle) {
+    public BattleDialog(Window owner, AutoBattle battle, EnemyCatalog.Enemy enemy) {
         super(owner, "オートバトル", ModalityType.APPLICATION_MODAL);
         this.battle = battle;
+        this.enemy = enemy;
         BufferedImage playerImage = load("player.png");
-        BufferedImage enemyImage = load("enemy.png");
+        BufferedImage enemyImage = enemy.imageName() == null ? null : load(enemy.imageName());
         scene = new Scene(playerImage, enemyImage, load("background.png"));
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         JPanel content = new JPanel(new BorderLayout(12, 12));
@@ -61,10 +64,12 @@ public final class BattleDialog extends JDialog {
         bottom.add(section("戦闘ログ", new JScrollPane(log)));
         JPanel enemyInfo = new JPanel(new BorderLayout(12, 0));
         enemyInfo.setOpaque(false);
-        JLabel portrait = new JLabel(new ImageIcon(enemyImage.getScaledInstance(140, 140, Image.SCALE_SMOOTH)));
+        JLabel portrait = enemyImage == null ? new JLabel("イラスト表示枠", SwingConstants.CENTER)
+                : new JLabel(new ImageIcon(enemyImage.getScaledInstance(140, 140, Image.SCALE_SMOOTH)));
+        portrait.setPreferredSize(new Dimension(140, 140));
         enemyInfo.add(portrait, BorderLayout.WEST);
         enemyInfo.add(enemyStatus, BorderLayout.CENTER);
-        bottom.add(section("トカゲ戦士", enemyInfo));
+        bottom.add(section(enemy.fighter().name(), enemyInfo));
         JPanel body = new JPanel(new BorderLayout(0, 12));
         body.setOpaque(false);
         body.add(top, BorderLayout.CENTER);
@@ -123,17 +128,30 @@ public final class BattleDialog extends JDialog {
 
     /** 描画の遅れがあっても、経過時刻までの攻撃をすべて順序通り処理する。 */
     private void tick() {
-        for (AutoBattle.Attack attack : battle.advanceTo((System.nanoTime() - started) / 1_000_000_000.0)) {
-            log.append(String.format(Locale.ROOT, "%.2fs %sの攻撃！ %dダメージ%s！%n",
-                    attack.seconds(), attack.playerAttacks() ? "主人公" : "トカゲ戦士", attack.damage(),
-                    attack.playerAttacks() ? "を与えた" : "を受けた"));
+        for (AutoBattle.Event event : battle.advanceTo((System.nanoTime() - started) / 1_000_000_000.0)) {
+            String actor = event.playerActs() ? "主人公" : enemy.fighter().name();
+            String message = switch (event.type()) {
+                case ATTACK -> "の攻撃！ " + event.amount() + "ダメージ！";
+                case COUNTER -> "の反撃！ " + event.amount() + "ダメージ！";
+                case REGENERATION -> "の再生！ 戦闘HP " + event.amount() + "回復。";
+                case FRENZY -> "の狂乱！ 攻撃力 " + event.amount() + "。";
+                case ESCAPE_FAILED -> "は逃走に失敗した。";
+                case ESCAPE_SUCCEEDED -> "は逃走に成功した！";
+            };
+            log.append(String.format(Locale.ROOT, "%.2fs %s%s%n", event.seconds(), actor, message));
         }
         log.setCaretPosition(log.getDocument().getLength());
         updateStatus();
         scene.repaint();
         if (battle.isFinished()) {
             timer.stop();
-            String outcome = battle.playerWon() ? "勝利！" : "敗北…";
+            String outcome = switch (battle.outcome()) {
+                case VICTORY -> "勝利！";
+                case DEFEAT -> "敗北…";
+                case ESCAPED -> "逃走成功！";
+                case DRAW -> "引き分け。軽くハグして帰宅。";
+                case ONGOING -> throw new IllegalStateException("戦闘中です");
+            };
             result.setText(String.format(Locale.ROOT, "%s　戦闘終了 %.2fs", outcome, battle.elapsed()));
             log.append(outcome + " 戦闘が終了しました。\n");
             log.setCaretPosition(log.getDocument().getLength());
@@ -147,17 +165,18 @@ public final class BattleDialog extends JDialog {
 
     /** 能力と戦闘専用HPを更新する。 */
     private void updateStatus() {
-        playerStatus.setText(statusText(battle.player(), battle.playerHp(), ""));
-        enemyStatus.setText(statusText(battle.enemy(), battle.enemyHp(), "<br>草原で出会った、<br>槍を持つ小さな戦士。"));
+        playerStatus.setText(statusText(battle.playerFighter(), battle.playerHp(), battle.playerMaxHp(), battle.displayedAttack(true), ""));
+        enemyStatus.setText(statusText(battle.enemyFighter(), battle.enemyHp(), battle.enemyMaxHp(), battle.displayedAttack(false), enemy.description()));
     }
 
-    /** 素早さは毎秒の攻撃回数に換算する。 */
-    private static String statusText(BattleStats stats, int hp, String description) {
+    /** 通常HPと戦闘HPを混同せず、現在攻撃力と全特殊能力を表示する。 */
+    private static String statusText(BattleFighter fighter, int hp, int maxHp, int attack, String description) {
+        BattleStats stats = fighter.stats();
         return String.format(Locale.ROOT,
-                "<html>戦闘HP　%d / %d<br><br>攻撃力　%d<br>防御力　%d<br>攻撃速度　%.2f atk/s<br>%s</html>",
-                hp, stats.toughness(), stats.attack(), stats.defense(), stats.speed() / 100.0, description);
+                "<html>戦闘HP　%d / %d<br>攻撃力　%d<br>防御力　%d<br>タフさ　%d<br>素早さ　%d（%.2f atk/s）<br>特殊能力：%s<br>%s</html>",
+                hp, maxHp, attack, stats.defense(), stats.toughness(), stats.speed(), stats.speed() / 100.0,
+                fighter.abilities().description(), description);
     }
-
     /** ウィンドウ破棄時にタイマーも停止する。 */
     @Override public void dispose() {
         timer.stop();
@@ -192,19 +211,25 @@ public final class BattleDialog extends JDialog {
         private void drawFighter(Graphics2D g, boolean player, int center) {
             int width = Math.min(210, getWidth() / 3);
             int hp = player ? battle.playerHp() : battle.enemyHp();
-            int max = player ? battle.player().toughness() : battle.enemy().toughness();
+            int max = player ? battle.playerMaxHp() : battle.enemyMaxHp();
             g.setFont(new Font(Font.DIALOG, Font.BOLD, 15));
             g.setColor(INK);
-            String name = player ? "主人公" : "トカゲ戦士";
+            String name = player ? "主人公" : enemy.fighter().name();
             g.drawString(name, center - g.getFontMetrics().stringWidth(name) / 2, 25);
             bar(g, center - width / 2, 37, width, hp / (double) max, new Color(78, 159, 91));
             g.setColor(INK);
             String hpText = hp + " / " + max;
             g.drawString(hpText, center - g.getFontMetrics().stringWidth(hpText) / 2, 72);
             BufferedImage picture = player ? playerImage : enemyImage;
-            double scale = Math.min(width / (double) picture.getWidth(), (getHeight() - 135.0) / picture.getHeight());
-            int imageWidth = (int) (picture.getWidth() * scale), imageHeight = (int) (picture.getHeight() * scale);
-            g.drawImage(picture, center - imageWidth / 2, getHeight() - 45 - imageHeight, imageWidth, imageHeight, null);
+            if (picture != null) {
+                double scale = Math.min(width / (double) picture.getWidth(), (getHeight() - 135.0) / picture.getHeight());
+                int imageWidth = (int) (picture.getWidth() * scale), imageHeight = (int) (picture.getHeight() * scale);
+                g.drawImage(picture, center - imageWidth / 2, getHeight() - 45 - imageHeight, imageWidth, imageHeight, null);
+            } else {
+                g.drawRoundRect(center - width / 2, 90, width, Math.max(30, getHeight() - 145), 12, 12);
+                String placeholder = "イラスト表示枠";
+                g.drawString(placeholder, center - g.getFontMetrics().stringWidth(placeholder) / 2, getHeight() / 2);
+            }
             bar(g, center - width / 2, getHeight() - 30, width, battle.gauge(player) / 100, new Color(227, 190, 66));
         }
 

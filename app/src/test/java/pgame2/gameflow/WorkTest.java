@@ -75,7 +75,7 @@ class WorkTest {
     }
 
     /** 労働ごとの発生率の直前・境界と、戦闘待ちの操作禁止を確認する。 */
-    @Test void battleChanceUsesSelectedWorkAndPreservesNormalHp() {
+    @Test void battleChanceUsesSelectedWorkAndAppliesHpOnlyOnConfirmation() {
         for (int index : new int[] {0, 1, 3, 4}) {
             int chance = Work.CATALOG.get(index).battleChance();
             for (int roll : new int[] {chance - 1, chance}) {
@@ -87,9 +87,13 @@ class WorkTest {
                     int hp = game.getHp();
                     assertThrows(IllegalStateException.class, () -> game.work(work));
                     assertThrows(IllegalStateException.class, game::nextDay);
+                    var encounter = game.getPendingEncounter();
+                    game.chooseBattleStrategy(pgame2.battle.BattleStrategy.FIGHT);
                     game.getPendingBattle().advanceTo(100);
-                    game.confirmBattleResult();
+                    int expectedHp = encounter.player().normalHpAfter(game.getPendingBattle().playerHp(), encounter.normalMaxHp());
                     assertEquals(hp, game.getHp());
+                    game.confirmBattleResult();
+                    assertEquals(expectedHp, game.getHp());
                 }
             }
         }

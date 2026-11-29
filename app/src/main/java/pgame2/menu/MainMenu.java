@@ -3,6 +3,7 @@ package pgame2.menu;
 import java.math.BigDecimal;
 import pgame2.common.Modifier;
 import pgame2.battle.BattleDialog;
+import pgame2.battle.BattlePreparationPanel;
 import pgame2.animation.AnimationEffectManager;
 
 import java.awt.*;
@@ -216,7 +217,7 @@ public class MainMenu extends JPanel {
 
     /** 即時行動の補正済み予測を、ゲーム状態を変えずに表示する。 */
     private void showActionPreview(Action action) {
-        if (session.isGameOver() || session.getPendingBattle() != null) { clearActionPreview(); return; }
+        if (session.isGameOver() || session.hasPendingEncounter()) { clearActionPreview(); return; }
         var preview = session.previewAction(action);
         String reason = session.unavailableReason(action);
         hp.showPreview(session.getHp(), preview.hpAfter(), preview.maxHpAfter(), reason);
@@ -262,13 +263,32 @@ public class MainMenu extends JPanel {
         append(String.format("%02d:00  %s\nHP %s / プルン %s / 労働効率 %s\n",
                 time, action.title, signed(session.getHp() - oldHp), signed(plunChange), signed(workEfficiencyChange)));
         if (!session.getBattleMessage().isEmpty()) append(session.getBattleMessage());
-        if (session.getPendingBattle() != null) {
+        if (session.hasPendingEncounter()) {
             refresh();
-            new BattleDialog(SwingUtilities.getWindowAncestor(this), session.getPendingBattle()).setVisible(true);
-            session.confirmBattleResult();
+            resolveEncounter();
             append(session.getBattleMessage());
         }
         actionCompleted(action.title);
+    }
+
+    /** 戦法確定後にだけ戦闘を開始し、回避時は観戦画面を開かない。 */
+    private void resolveEncounter() {
+        var encounter = session.getPendingEncounter();
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        JDialog preparation = new JDialog(owner, "戦法を選択", Dialog.ModalityType.APPLICATION_MODAL);
+        preparation.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        preparation.setContentPane(new BattlePreparationPanel(encounter, session.getPlun(), strategy -> {
+            session.chooseBattleStrategy(strategy);
+            preparation.dispose();
+        }));
+        preparation.pack();
+        preparation.setMinimumSize(preparation.getSize());
+        preparation.setLocationRelativeTo(owner);
+        preparation.setVisible(true);
+        if (session.getPendingBattle() != null) {
+            new BattleDialog(owner, session.getPendingBattle(), encounter.enemy()).setVisible(true);
+            session.confirmBattleResult();
+        }
     }
 
     /** 行動後の通知・演出・死亡判定・日終了をまとめる。 */
@@ -310,11 +330,10 @@ public class MainMenu extends JPanel {
                     var result = session.work(work);
                     append(String.format("%02d:00  労働（%s）\nHP -%d / プルン +%d / 時間 -%d\n",
                             time, work.name(), result.hpCost(), result.reward(), result.hours()));
-                    if (session.getPendingBattle() != null) {
+                    if (session.hasPendingEncounter()) {
                         append(session.getBattleMessage());
                         refresh();
-                        new BattleDialog(SwingUtilities.getWindowAncestor(this), session.getPendingBattle()).setVisible(true);
-                        session.confirmBattleResult();
+                        resolveEncounter();
                         append(session.getBattleMessage());
                     }
                     String battleResult = result.battleOccurred() ? session.getBattleMessage() : "戦闘なし";
@@ -322,7 +341,7 @@ public class MainMenu extends JPanel {
                     if (session.isGameOver()) close.run();
                     return "<html>Day " + result.day() + "  " + work.name() + " 完了<br>獲得 " + result.reward()
                             + " PLN / 消費 " + result.hours() + "時間 / HP損失 " + result.hpCost()
-                            + "<br>" + battleResult + "（戦闘による通常HP損失なし）</html>";
+                            + "<br>" + battleResult + "</html>";
                 }, close);
         panel.setSelectionListener(work -> {
             if (work == null || session.isGameOver()) { clearActionPreview(); return; }
@@ -462,7 +481,7 @@ public class MainMenu extends JPanel {
         buttons.forEach((action, button) -> {
             if (action == Action.WORK) {
                 effectLabels.get(action).setText("<html><body style='width:100px'>本日の2種類から選択<br><br>時間・体力・報酬を比較して働く</body></html>");
-                button.setEnabled(!session.isGameOver() && session.getPendingBattle() == null);
+                button.setEnabled(!session.isGameOver() && !session.hasPendingEncounter());
                 return;
             }
             if (action == Action.TRAIN) {
@@ -481,7 +500,7 @@ public class MainMenu extends JPanel {
             button.setEnabled(reason.isEmpty());
             button.setToolTipText(reason.isEmpty() ? action.description : reason);
         });
-        endDay.setEnabled(!session.isGameOver() && session.getPendingBattle() == null);
+        endDay.setEnabled(!session.isGameOver() && !session.hasPendingEncounter());
         restart.setVisible(session.isGameOver());
         if (hoveredAction != null) showActionPreview(hoveredAction);
     }
