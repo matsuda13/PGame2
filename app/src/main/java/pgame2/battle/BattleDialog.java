@@ -4,9 +4,7 @@ import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
-import java.io.IOException;
 import java.util.Locale;
-import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
@@ -38,9 +36,9 @@ public final class BattleDialog extends JDialog {
         super(owner, "オートバトル", ModalityType.APPLICATION_MODAL);
         this.battle = battle;
         this.enemy = enemy;
-        BufferedImage playerImage = load("player.png");
-        BufferedImage enemyImage = enemy.imageName() == null ? null : load(enemy.imageName());
-        scene = new Scene(playerImage, enemyImage, load("background.png"));
+        BufferedImage playerImage = BattleArtwork.image("player.png");
+        BufferedImage enemyImage = BattleArtwork.image(enemy.imageName());
+        scene = new Scene(playerImage, enemyImage, BattleArtwork.image("background.png"));
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         JPanel content = new JPanel(new BorderLayout(12, 12));
         content.setBackground(PAPER);
@@ -64,8 +62,7 @@ public final class BattleDialog extends JDialog {
         bottom.add(section("戦闘ログ", new JScrollPane(log)));
         JPanel enemyInfo = new JPanel(new BorderLayout(12, 0));
         enemyInfo.setOpaque(false);
-        JLabel portrait = enemyImage == null ? new JLabel("イラスト表示枠", SwingConstants.CENTER)
-                : new JLabel(new ImageIcon(enemyImage.getScaledInstance(140, 140, Image.SCALE_SMOOTH)));
+        JLabel portrait = new JLabel(BattleArtwork.icon(enemy.imageName(), 140, 140));
         portrait.setPreferredSize(new Dimension(140, 140));
         enemyInfo.add(portrait, BorderLayout.WEST);
         enemyInfo.add(enemyStatus, BorderLayout.CENTER);
@@ -97,19 +94,6 @@ public final class BattleDialog extends JDialog {
             }
         });
         updateStatus();
-    }
-
-    /** 必須素材の欠落・破損を明示して読み込む。 */
-    private static BufferedImage load(String name) {
-        var url = BattleDialog.class.getResource("/pgame2/battle/" + name);
-        if (url == null) throw new IllegalStateException("戦闘素材がありません: " + name);
-        try {
-            BufferedImage image = ImageIO.read(url);
-            if (image == null) throw new IllegalStateException("戦闘素材を読み込めません: " + name);
-            return image;
-        } catch (IOException exception) {
-            throw new IllegalStateException("戦闘素材の読み込みに失敗: " + name, exception);
-        }
     }
 
     /** 枠内の部品が増えても他領域の寸法を変えない。 */

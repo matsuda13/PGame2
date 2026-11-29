@@ -18,8 +18,10 @@ public final class BattlePreparationPanel extends JPanel {
     private final int plun;
     /** 戦法ごとに一度計算した予測。 */
     private final EnumMap<BattleStrategy, BattlePrediction> predictions = new EnumMap<>(BattleStrategy.class);
-    /** 将来の表情イラスト用に確保する固定領域。 */
+    /** 表情イラストと説明を表示する固定領域。 */
     private final JLabel expression = new JLabel("予測中…", SwingConstants.CENTER);
+    /** 切り替え時に画像を再縮小しないための表情アイコン。 */
+    private final EnumMap<BattlePrediction.Expression, ImageIcon> expressionIcons = new EnumMap<>(BattlePrediction.Expression.class);
     /** 選択した戦法の説明。 */
     private final JLabel explanation = new JLabel();
     /** 戦法確定ボタン。 */
@@ -29,7 +31,7 @@ public final class BattlePreparationPanel extends JPanel {
     /** UIを止めずに予測をまとめて計算する処理。 */
     private final SwingWorker<EnumMap<BattleStrategy, BattlePrediction>, Void> worker;
 
-    /** 表情画像は読み込まず、固定枠に表情名だけを表示する。 */
+    /** 敵の肖像と、予測に応じて切り替わる主人公の表情を表示する。 */
     public BattlePreparationPanel(BattleEncounter encounter, int plun, Consumer<BattleStrategy> confirm) {
         super(new BorderLayout(18, 18));
         this.encounter = encounter;
@@ -46,7 +48,14 @@ public final class BattlePreparationPanel extends JPanel {
                 + "<br>特殊能力：" + foe.abilities().description() + "<br><br>主人公の戦闘HP "
                 + encounter.player().maxBattleHp() + "　通常HP " + encounter.player().normalHp() + " / "
                 + encounter.normalMaxHp() + "</html>");
-        add(details, BorderLayout.NORTH);
+        JPanel information = new JPanel(new BorderLayout(16, 0));
+        information.setOpaque(false);
+        information.add(details, BorderLayout.CENTER);
+        JLabel portrait = new JLabel("", BattleArtwork.icon(encounter.enemy().imageName(), 150, 150), SwingConstants.CENTER);
+        portrait.setPreferredSize(new Dimension(160, 160));
+        portrait.getAccessibleContext().setAccessibleName(foe.name());
+        information.add(portrait, BorderLayout.EAST);
+        add(information, BorderLayout.NORTH);
         JPanel middle = new JPanel(new BorderLayout(18, 0));
         middle.setOpaque(false);
         JPanel strategies = new JPanel(new GridLayout(4, 1, 0, 8));
@@ -65,6 +74,10 @@ public final class BattlePreparationPanel extends JPanel {
         middle.add(strategies, BorderLayout.CENTER);
         expression.setPreferredSize(new Dimension(240, 210));
         expression.setBorder(BorderFactory.createTitledBorder("戦闘予測・表情"));
+        expression.setHorizontalTextPosition(SwingConstants.CENTER);
+        expression.setVerticalTextPosition(SwingConstants.BOTTOM);
+        for (var value : BattlePrediction.Expression.values())
+            expressionIcons.put(value, BattleArtwork.icon(BattleArtwork.expressionPath(value), 160, 160));
         middle.add(expression, BorderLayout.EAST);
         add(middle, BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout(12, 12));
@@ -114,8 +127,8 @@ public final class BattlePreparationPanel extends JPanel {
         if (encounter.player().stats().toughness() == 0) text += " タフさ0のため戦闘はできません。";
         explanation.setText("<html>" + text + "</html>");
         BattlePrediction prediction = predictions.get(selected);
-        expression.setText(prediction == null ? "予測中…" : "<html><div style='text-align:center'>"
-                + prediction.expression() + "<br><br>イラスト表示枠</div></html>");
+        expression.setIcon(prediction == null ? null : expressionIcons.get(prediction.expression()));
+        expression.setText(prediction == null ? "予測中…" : prediction.expression().toString());
         start.setEnabled(prediction != null);
     }
 

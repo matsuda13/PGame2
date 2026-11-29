@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BattlePreparationPanelTest {
     /** 非同期予測後の戦法変更が表情を更新し、確定までは外部へ通知しない。 */
-    @Test void selectionUpdatesPlaceholderBeforeConfirmation() throws Exception {
+    @Test void selectionUpdatesIllustrationBeforeConfirmation() throws Exception {
         var encounter = new BattleEncounter(new BattleFighter("主人公", 75, BattleStats.INITIAL, BattleAbilities.NONE),
                 100, EnemyCatalog.ALL.getFirst());
         var selected = new AtomicReference<BattleStrategy>();
@@ -34,10 +34,16 @@ class BattlePreparationPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             assertNull(selected.get());
             assertTrue(collect(panel[0], JLabel.class).stream().anyMatch(l -> l.getText().contains("青ざめてプルプル")));
+            var expression = collect(panel[0], JLabel.class).stream().filter(l -> l.getText().contains("青ざめてプルプル")).findFirst().orElseThrow();
+            var frightenedIcon = expression.getIcon();
+            assertNotNull(frightenedIcon);
             render(panel[0], "battle-preparation");
             var choices = collect(panel[0], JRadioButton.class);
             choices.get(2).doClick();
             assertTrue(collect(panel[0], JLabel.class).stream().anyMatch(l -> l.getText().contains("余裕そう")));
+            assertNotNull(expression.getIcon());
+            assertNotSame(frightenedIcon, expression.getIcon());
+            render(panel[0], "battle-preparation-relaxed");
             choices.get(3).doClick();
             assertTrue(collect(panel[0], JLabel.class).stream().anyMatch(l -> l.getText().contains("66 PLNを放棄")));
             assertNull(selected.get());
@@ -63,20 +69,28 @@ class BattlePreparationPanelTest {
         });
     }
 
-    /** 新敵の画像なし表示も含め、観戦画面を実際の寸法で描画できる。 */
-    @Test void battleDialogRendersNewEnemyWithoutArtwork() throws Exception {
+    /** 全敵の素材を読み込み、観戦画面を実際の寸法で描画できる。 */
+    @Test void battleDialogRendersEveryEnemyWithArtwork() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            var enemy = EnemyCatalog.ALL.get(4);
+          for (var enemy : EnemyCatalog.ALL) {
+            assertNotNull(enemy.imageName());
+            assertTrue(BattleArtwork.image(enemy.imageName()).getColorModel().hasAlpha());
             var battle = new AutoBattle(new BattleFighter("主人公", 75, BattleStats.INITIAL, BattleAbilities.NONE),
                     enemy.fighter(), BattleStrategy.FIGHT, new Random(1));
             battle.advanceTo(2);
             var dialog = new BattleDialog(null, battle, enemy);
             try {
                 dialog.getContentPane().setSize(1080, 680);
-                render(dialog.getContentPane(), "battle-dialog");
+                render(dialog.getContentPane(), "battle-dialog-" + EnemyCatalog.ALL.indexOf(enemy));
             } finally {
                 dialog.dispose();
             }
+          }
+          for (var value : BattlePrediction.Expression.values()) {
+              var image = BattleArtwork.image(BattleArtwork.expressionPath(value));
+              assertTrue(image.getColorModel().hasAlpha());
+              assertEquals(0, image.getRGB(0, 0) >>> 24);
+          }
         });
     }
 
