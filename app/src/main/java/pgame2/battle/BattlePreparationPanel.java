@@ -120,8 +120,8 @@ public final class BattlePreparationPanel extends JPanel {
     private void updateSelection() {
         String text = switch (selected) {
             case FIGHT -> "決着するまで攻撃を続けます。";
-            case CAUTIOUS -> "行動開始時に戦闘HPが30%以下なら逃走へ移行します。";
-            case ESCAPE -> "最初の行動から逃走します。成功率50%、6回目は確定成功。";
+            case CAUTIOUS -> "行動開始時に戦闘HPが30%以下なら逃走へ移行します。" + escapeDescription();
+            case ESCAPE -> "最初の行動から逃走します。" + escapeDescription();
             case ABANDON_PLUN -> (plun - plun / 2) + " PLNを放棄して回避します。残り " + plun / 2 + " PLN。HP損失なし。";
         };
         if (encounter.player().stats().toughness() == 0) text += " タフさ0のため戦闘はできません。";
@@ -130,6 +130,12 @@ public final class BattlePreparationPanel extends JPanel {
         expression.setIcon(prediction == null ? null : expressionIcons.get(prediction.expression()));
         expression.setText(prediction == null ? "予測中…" : prediction.expression().toString());
         start.setEnabled(prediction != null);
+    }
+
+    /** 本番と同じ算出式で、遭遇した敵に対する逃走成功率を示す。 */
+    private String escapeDescription() {
+        int chance = encounter.player().stats().escapeChanceAgainst(encounter.enemy().fighter().stats());
+        return "成功率" + chance + "%（素早さの差、最低1%・最大100%）。5回失敗後の6回目は確定成功。";
     }
 
     /** 予測失敗を利用者と診断ログの両方へ知らせる。 */

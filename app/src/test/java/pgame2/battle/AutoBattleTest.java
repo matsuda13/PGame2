@@ -141,6 +141,23 @@ class AutoBattleTest {
         assertEquals(DEFEAT, defeat.outcome());
     }
 
+    /** 同速・低速・差分・上下限それぞれで、成功率直前と境界の抽選結果を確認する。 */
+    @Test void escapeUsesSpeedDifferenceClampedToOneThroughHundred() {
+        for (int[] values : new int[][] {{75, 100, 1}, {75, 75, 1}, {100, 75, 25}, {175, 75, 100}, {200, 75, 100}}) {
+            var player = fighter(1, 0, 10, values[0], BattleAbilities.NONE);
+            var enemy = fighter(1, 0, 10, values[1], BattleAbilities.NONE);
+            assertEquals(values[2], player.stats().escapeChanceAgainst(enemy.stats()));
+            for (int roll : new int[] {values[2] - 1, Math.min(99, values[2])}) {
+                var battle = new AutoBattle(player, enemy, BattleStrategy.ESCAPE, new Random() {
+                    @Override public int nextInt(int bound) { assertEquals(100, bound); return roll; }
+                });
+                var events = battle.advanceTo(100.0 / values[0]);
+                assertEquals(roll < values[2] ? ESCAPED : ONGOING, battle.outcome());
+                assertTrue(events.stream().anyMatch(e -> e.type() == (roll < values[2] ? ESCAPE_SUCCEEDED : ESCAPE_FAILED)));
+            }
+        }
+    }
+
     /** 不正な時刻・素早さを拒否する。 */
     @Test void rejectsInvalidTimeAndStats() {
         assertThrows(IllegalArgumentException.class, () -> new BattleStats(1, 0, 1, 0));

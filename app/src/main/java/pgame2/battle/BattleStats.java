@@ -10,4 +10,9 @@ public record BattleStats(int attack, int defense, int toughness, int speed) {
         if (attack < 0 || defense < 0 || toughness < 0 || speed <= 0)
             throw new IllegalArgumentException("攻撃・防御・タフさは0以上、素早さは1以上が必要です");
     }
+
+    /** 素早さの差を逃走成功率とし、1〜100%の範囲に収める。 */
+    public int escapeChanceAgainst(BattleStats target) {
+        return (int) Math.max(1, Math.min(100, (long) speed - target.speed));
+    }
 }

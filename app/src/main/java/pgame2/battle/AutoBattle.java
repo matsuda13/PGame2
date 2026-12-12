@@ -86,7 +86,7 @@ public final class AutoBattle {
             events.add(new Event(elapsed, playerActs, EventType.FRENZY, displayedAttack(playerActs)));
         }
         if (playerActs && escaping) {
-            if (escapeFailures >= 5 || random.nextInt(100) < 50) {
+            if (escapeFailures >= 5 || random.nextInt(100) < player().escapeChanceAgainst(enemy())) {
                 outcome = Outcome.ESCAPED;
                 events.add(new Event(elapsed, true, EventType.ESCAPE_SUCCEEDED, 0));
             } else {

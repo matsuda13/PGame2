@@ -40,11 +40,13 @@ class BattlePreparationPanelTest {
             render(panel[0], "battle-preparation");
             var choices = collect(panel[0], JRadioButton.class);
             choices.get(2).doClick();
-            assertTrue(collect(panel[0], JLabel.class).stream().anyMatch(l -> l.getText().contains("余裕そう")));
+            assertTrue(collect(panel[0], JLabel.class).stream().anyMatch(l -> l.getText().contains("冷や汗")));
+            assertTrue(collect(panel[0], JLabel.class).stream().anyMatch(l -> l.getText().contains("成功率1%")));
             assertNotNull(expression.getIcon());
             assertNotSame(frightenedIcon, expression.getIcon());
-            render(panel[0], "battle-preparation-relaxed");
+            render(panel[0], "battle-preparation-escape");
             choices.get(3).doClick();
+            assertTrue(collect(panel[0], JLabel.class).stream().anyMatch(l -> l.getText().contains("余裕そう")));
             assertTrue(collect(panel[0], JLabel.class).stream().anyMatch(l -> l.getText().contains("66 PLNを放棄")));
             assertNull(selected.get());
             collect(panel[0], JButton.class).getFirst().doClick();
