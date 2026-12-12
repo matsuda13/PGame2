@@ -122,7 +122,7 @@ public final class BattlePreparationPanel extends JPanel {
             case FIGHT -> "決着するまで攻撃を続けます。";
             case CAUTIOUS -> "行動開始時に戦闘HPが30%以下なら逃走へ移行します。" + escapeDescription();
             case ESCAPE -> "最初の行動から逃走します。" + escapeDescription();
-            case ABANDON_PLUN -> (plun - plun / 2) + " PLNを放棄して回避します。残り " + plun / 2 + " PLN。HP損失なし。";
+            case ABANDON_PLUN -> (plun - BattleStrategy.plunAfterAvoidance(plun)) + " PLNを放棄して回避します。残り " + BattleStrategy.plunAfterAvoidance(plun) + " PLN。HP損失なし。";
         };
         if (encounter.player().stats().toughness() == 0) text += " タフさ0のため戦闘はできません。";
         explanation.setText("<html>" + text + "</html>");

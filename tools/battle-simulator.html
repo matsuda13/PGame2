@@ -11,7 +11,7 @@
 </style>
 </head>
 <body><main>
-<header><div><div class="eyebrow">PGAME2 / BALANCE WORKBENCH</div><h1>戦闘バランスラボ</h1><p class="muted">能力を変えて、勝敗と消耗を比べる。</p></div><span class="badge">オフライン・単独HTML</span></header>
+<header><div><div class="eyebrow">PGAME2 / BALANCE WORKBENCH</div><h1>戦闘バランスラボ</h1><p class="muted">能力を変えて、勝敗と消耗を比べる。</p></div><span class="badge">Java共通ロジック</span></header>
 <form id="form"><div class="layout"><section aria-label="戦闘条件">
 <div class="fighters"><section class="card fighter" id="player-card"><div class="card-head"><h2>主人公</h2><button type="button" id="reset-player" class="mini">初期値</button></div><div id="player-fields"></div></section>
 <section class="card fighter enemy" id="enemy-card"><div class="card-head"><h2>対戦相手</h2></div><label>敵プリセット<select id="preset"></select></label><p class="muted" style="font-size:11px;margin-bottom:12px">読込後は全ての値を自由に変更できます。</p><div id="enemy-fields"></div></section></div>
@@ -30,80 +30,37 @@
 <li>慎重戦法は自分の行動開始時、再生前にHP30%以下で逃走へ移行。攻撃には戻らない。</li><li>逃走率 = max(1, min(100, 自分の素早さ − 相手の素早さ))%。5回失敗後の6回目は確定成功。</li>
 <li>戦闘後通常HPは、戦闘HP損失を倍率で割って差し引いた最終値を切り捨て。戦闘前通常HPが最大HPの50%以上なら最低1。</li><li>タフさ0の主人公はプルン放棄だけ可能。回避後のプルンは半額を切り捨て、HP損失なし。</li>
 <li>試行iのシードは指定値+i（0始まり）。JavaのRandomと同じ方式。100回・シード7189でゲーム内の予測条件に一致。</li><li>平均戦闘HP消費25%以下は余裕そう、75%以下は冷や汗、それ以外は青ざめてプルプル。</li></ul></details>
-</section><footer>プリセット・戦闘ルールの参照日：2026-12-12。現在のEnemyCatalogの未コミット調整値も反映。<br>Javaソース変更時はこのHTMLの更新が必要です。ゲームの設定ファイルは変更しません。</footer>
+</section><footer>敵プリセット・初期能力・戦闘計算はJava本体を使用します。<br>ソース変更後は起動バッチを再実行してください。ゲームの状態は変更しません。</footer>
 </section>
 <section class="results" id="results" aria-label="シミュレーション結果">
 <section class="card"><div class="card-head"><h2>試行サマリー</h2><span id="run-label" class="muted">未実行</span></div><div id="summary"><p class="empty">左右の能力値を設定して<br>戦闘の傾向を確認しましょう。</p></div><div class="download"><button type="button" id="csv" disabled>全試行CSV</button><button type="button" id="log-csv" disabled>先頭試行ログCSV</button></div><div id="comparison" class="comparison"></div></section>
 <section class="card"><div class="card-head"><h2>先頭試行の推移</h2><span class="muted">戦闘HP残量 %</span></div><div class="legend"><span><i class="dot" style="background:#216859"></i>主人公</span><span><i class="dot" style="background:#a65344"></i>相手</span></div><svg id="chart" viewBox="0 0 560 190" role="img" aria-label="戦闘HPの推移"></svg><label for="scrub">ログの確認位置<input id="scrub" type="range" min="0" max="0" value="0"></label><p id="frame" class="muted">—</p></section>
 <section class="card"><div class="card-head"><h2>先頭試行の戦闘ログ</h2><span id="log-count" class="muted"></span></div><div class="scroll"><table><thead><tr><th>秒</th><th>行動・効果</th><th>主人公HP</th><th>相手HP</th></tr></thead><tbody id="log"></tbody></table></div></section>
 </section></div></form></main>
-<script id="battle-engine">
-"use strict";
-// Java版の整数値上限と狂乱攻撃力の飽和値。
-const INT_MAX=2147483647n, ATTACK_LIMIT=9223372036854775807n;
-const STRATEGIES={FIGHT:"勝つまでやる",CAUTIOUS:"負けそうなら逃げる",ESCAPE:"最初から逃げまくる",ABANDON_PLUN:"プルンを投げ出して逃げる"};
+<script id="battle-client">
+let BASE,PRESETS,STRATEGIES;
 const OUTCOMES={VICTORY:"勝利",DEFEAT:"敗北",ESCAPED:"逃走成功",DRAW:"引き分け",AVOIDED:"戦闘回避"};
 const COLORS={VICTORY:"#216859",DEFEAT:"#a65344",ESCAPED:"#699bba",DRAW:"#ad813b",AVOIDED:"#9589ad"};
-// プリセットは2026-12-12の作業ツリーのEnemyCatalogから転記。
-const PRESETS=[
- {name:"トカゲ戦士",attack:20,defense:10,toughness:10,speed:75},
- {name:"甲羅ガメ",attack:15,defense:30,toughness:8,speed:50,armor:2},
- {name:"コケキノコ",attack:12,defense:10,toughness:8,speed:65,regeneration:2},
- {name:"小鬼の斥候",attack:10,defense:5,toughness:6,speed:120,heavyStrike:15},
- {name:"暴れイノシシ",attack:14,defense:5,toughness:8,speed:80,frenzy:2},
- {name:"突撃カブトムシ",attack:20,defense:10,toughness:8,speed:65,firstStrike:2},
- {name:"トゲハリネズミ",attack:17,defense:10,toughness:8,speed:65,counter:2}
-];
-const BASE={name:"主人公",normalHp:100,maxHp:100,attack:20,defense:10,toughness:10,speed:75,armor:0,regeneration:0,heavyStrike:0,frenzy:0,firstStrike:0,counter:0};
 const FIELDS=[['normalHp','通常HP',1],['maxHp','通常最大HP',1],['attack','攻撃力',0],['defense','防御力',0],['toughness','タフさ',0],['speed','素早さ',1]];
 const ABILITIES=[['armor','堅牢','被ダメージを固定軽減'],['regeneration','再生','行動前にHP回復'],['heavyStrike','強撃','3回攻撃ごとに追加'],['frenzy','狂乱','行動ごとにx%複利'],['firstStrike','初撃','最初の攻撃をx倍'],['counter','反撃','被攻撃時に固定ダメージ']];
-/** Javaのjava.util.Randomと同じ48bit乱数。 */
-function javaRandom(seed){let state=(BigInt(seed)^0x5deece66dn)&((1n<<48n)-1n);return function(bound){let bits,val;do{state=(state*0x5deece66dn+11n)&((1n<<48n)-1n);bits=Number(state>>17n);val=bits%bound;}while(bits-val+bound-1>2147483647);return val;};}
-/** 小数を整数比で保持するための約分。 */
-function gcd(a,b){while(b){const t=a%b;a=b;b=t;}return a;}
-function battleHp(f){return Number(BigInt(f.normalHp)*(10n+BigInt(f.toughness))/10n);}
-function escapeChance(p,e){return Math.max(1,Math.min(100,p.speed-e.speed));}
-/** 最終通常HPだけを切り捨てる。 */
-function normalAfter(f,hp){const d=10n+BigInt(f.toughness),loss=BigInt(battleHp(f)-hp)*10n;return Math.max(f.normalHp*2>=f.maxHp?1:0,f.normalHp-Number((loss+d-1n)/d));}
-function expression(ratio){return ratio<=.25?'余裕そう':ratio<=.75?'冷や汗':'青ざめてプルプル';}
-/** Java側のint制約とHTML側の入力を一箇所で検証する。 */
+
 function validate(c){
  if(!c||typeof c!=='object')throw Error('条件JSONの形式が不正です。');
  for(const side of ['player','enemy']){const f=c[side];if(!f||typeof f.name!=='string'||f.name.length>50)throw Error('名前は50文字以内で入力してください。');
   for(const [key,,min] of [...FIELDS,...ABILITIES.map(a=>[a[0],a[1],0])])if(!Number.isInteger(f[key])||f[key]<min||f[key]>2147483647)throw Error((side==='player'?'主人公':'相手')+'の'+key+'は'+min+'〜2147483647の整数が必要です。');
   if(f.normalHp>f.maxHp)throw Error('通常HPは通常最大HP以下にしてください。');
-  if(battleHp(f)>2147483647)throw Error('算出された戦闘HPがJava版の上限を超えています。');
  }
  if(!Object.hasOwn(STRATEGIES,c.strategy))throw Error('戦法が不正です。');
  for(const [key,min,max] of [['runs',1,1000],['seed',0,2147483647],['plun',0,2147483647]])if(!Number.isInteger(c[key])||c[key]<min||c[key]>max)throw Error(key+'は'+min+'〜'+max+'の整数が必要です。');
- if(c.player.toughness===0&&c.strategy!=='ABANDON_PLUN')throw Error('タフさ0ではプルン放棄だけ選択できます。');
 }
-/** 描画から独立した一戦。全行動の順番・効果・丸めをAutoBattleと揃える。 */
-function simulate(c,seed=c.seed,record=false){
- const make=f=>({f,hp:battleHp(f),max:battleHp(f),n:BigInt(f.attack),d:1n,turn:1,attacks:0});
- const p=make(c.player),e=make(c.enemy),random=javaRandom(seed),events=[];
- let outcome='ONGOING',seconds=0,escaping=c.strategy==='ESCAPE',failures=0,attempts=0;
- const event=(playerActs,type,amount)=>{if(record)events.push({seconds,playerActs,type,amount,playerHp:p.hp,enemyHp:e.hp});};
- const finish=()=>{if(p.hp===0)outcome='DEFEAT';else if(e.hp===0)outcome='VICTORY';return outcome!=='ONGOING';};
- if(c.strategy==='ABANDON_PLUN')outcome='AVOIDED';
- if(c.player.toughness===0&&outcome!=='AVOIDED')throw Error('タフさ0では戦闘を開始できません。');
- while(outcome==='ONGOING'){
-  const playerActs=BigInt(p.turn)*BigInt(e.f.speed)<=BigInt(e.turn)*BigInt(p.f.speed),a=playerActs?p:e,t=playerActs?e:p;
-  const at=a.turn*100/a.f.speed;if(at>=100){seconds=100;outcome='DRAW';break;}seconds=at;
-  if(playerActs&&c.strategy==='CAUTIOUS'&&a.hp*100<=a.max*30)escaping=true;
-  if(a.f.regeneration>0){const heal=Math.min(a.f.regeneration,a.max-a.hp);a.hp+=heal;event(playerActs,'REGENERATION',heal);}
-  if(a.f.frenzy>0){a.n*=100n+BigInt(a.f.frenzy);a.d*=100n;if(a.n>=ATTACK_LIMIT*a.d){a.n=ATTACK_LIMIT;a.d=1n;}else{const g=gcd(a.n,a.d);a.n/=g;a.d/=g;}event(playerActs,'FRENZY',Number(a.n/a.d>INT_MAX?INT_MAX:a.n/a.d));}
-  if(playerActs&&escaping){attempts++;if(failures>=5||random(100)<escapeChance(p.f,e.f)){outcome='ESCAPED';event(true,'ESCAPE_SUCCEEDED',0);}else{failures++;event(true,'ESCAPE_FAILED',0);}a.turn++;continue;}
-  a.attacks++;
-  const den=a.d*(100n+BigInt(t.f.defense));let num=a.n*100n;if(num<den)num=den;num-=den*BigInt(t.f.armor);if(num<0n)num=0n;
-  if(a.attacks%3===0)num+=den*BigInt(a.f.heavyStrike);if(a.attacks===1&&a.f.firstStrike>0)num*=BigInt(a.f.firstStrike);
-  const damage=Number(num/den>INT_MAX?INT_MAX:num/den);t.hp=Math.max(0,t.hp-damage);event(playerActs,'ATTACK',damage);
-  if(!finish()&&t.f.counter>0){a.hp=Math.max(0,a.hp-t.f.counter);event(!playerActs,'COUNTER',t.f.counter);finish();}a.turn++;
- }
- const hpAfter=outcome==='AVOIDED'?c.player.normalHp:normalAfter(c.player,p.hp);
- return {seed,outcome,seconds,playerHp:p.hp,enemyHp:e.hp,playerMax:p.max,enemyMax:e.max,hpAfter,hpLoss:c.player.normalHp-hpAfter,lossRatio:(p.max-p.hp)/p.max,plunAfter:outcome==='AVOIDED'?Math.floor(c.plun/2):c.plun,escapeAttempts:attempts,events};
+
+/** Javaへ条件を渡す。JavaScriptは戦闘計算を実装しない。 */
+async function api(path,c){
+ const params=new URLSearchParams();
+ if(c)for(const [key,value] of Object.entries(c)){if(value&&typeof value==='object'){for(const [k,v] of Object.entries(value))params.set(key+'.'+k,v);}else params.set(key,value);}
+ let response;try{response=await fetch('/api/'+path,c?{method:'POST',body:params}:{});}catch(error){throw Error('サーバーに接続できません。start-battle-simulator.batから起動してください。');}
+ const result=await response.json();if(!response.ok)throw Error(result.error||'Java側で計算に失敗しました。');return result;
 }
-globalThis.BattleSim={simulate,validate,javaRandom,battleHp,normalAfter,escapeChance,expression,BASE,PRESETS,STRATEGIES,OUTCOMES};
 </script>
 <script id="battle-ui">
 // 画面の入力・結果。ゲーム内の状態やファイルは変更しない。
@@ -113,12 +70,13 @@ function buildFields(side){$(side+'-fields').innerHTML='<div class="fields"><lab
 function fill(side,values){const f={...BASE,...values};for(const key of ['name',...FIELDS.map(f=>f[0]),...ABILITIES.map(a=>a[0])])$(side+'-'+key).value=f[key];}
 function readFighter(side){const f={name:$(side+'-name').value};for(const [key] of [...FIELDS,...ABILITIES])f[key]=Number($(side+'-'+key).value);return f;}
 function read(){return {version:1,player:readFighter('player'),enemy:readFighter('enemy'),strategy:$('strategy').value,runs:Number($('runs').value),seed:Number($('seed').value),plun:Number($('plun').value)};}
-function changed(){if(last){$('results').classList.add('stale');$('status').textContent='入力が変更されました。結果は前回の条件です。';}try{const c=read();for(const side of ['player','enemy']){const f=c[side];$(side+'-derived').innerHTML='初期戦闘HP <strong>'+battleHp(f).toLocaleString()+'</strong><br>行動間隔 '+(100/f.speed).toFixed(3)+' 秒';}$('chance').textContent='逃走成功率 '+escapeChance(c.player,c.enemy)+'%';}catch(error){$('chance').textContent='入力を確認してください';}}
+let previewTimer,previewVersion=0;
+function changed(){if(last){$('results').classList.add('stale');$('status').textContent='入力が変更されました。結果は前回の条件です。';}const version=++previewVersion;clearTimeout(previewTimer);previewTimer=setTimeout(async()=>{try{const p=await api('preview',read());if(version!==previewVersion)return;for(const side of ['player','enemy'])$(side+'-derived').innerHTML='初期戦闘HP <strong>'+p[side+'Hp'].toLocaleString()+'</strong><br>行動間隔 '+p[side+'Interval'].toFixed(3)+' 秒';$('chance').textContent='逃走成功率 '+p.chance+'%';}catch(error){if(version===previewVersion){$('chance').textContent='入力を確認してください';for(const side of ['player','enemy'])$(side+'-derived').textContent=error.message;}}},180);}
 function format(n,d=1){return n.toLocaleString('ja-JP',{maximumFractionDigits:d,minimumFractionDigits:d});}
 function aggregate(rows){const counts=Object.fromEntries(Object.keys(OUTCOMES).map(k=>[k,0]));let hp=0,loss=0,time=0,deaths=0;for(const r of rows){counts[r.outcome]++;hp+=r.hpLoss;loss+=r.lossRatio;time+=r.seconds;if(r.hpAfter===0)deaths++;}return {counts,hp:hp/rows.length,loss:loss/rows.length,time:time/rows.length,deaths};}
-function renderSummary(c,rows){const a=aggregate(rows),n=rows.length;
+function renderSummary(c,rows,expressionTitle){const a=aggregate(rows),n=rows.length;
  $('run-label').textContent=n+'回 / seed '+c.seed;$('summary').innerHTML='<p><strong>'+html(STRATEGIES[c.strategy])+'</strong> · '+html(c.player.name)+' vs '+html(c.enemy.name)+'</p><div class="bar">'+Object.keys(OUTCOMES).map(k=>'<div style="width:'+a.counts[k]/n*100+'%;background:'+COLORS[k]+'" title="'+OUTCOMES[k]+' '+a.counts[k]+'回"></div>').join('')+'</div><div class="legend">'+Object.keys(OUTCOMES).map(k=>'<span><i class="dot" style="background:'+COLORS[k]+'"></i>'+OUTCOMES[k]+' '+a.counts[k]+'回 ('+format(a.counts[k]/n*100)+'%)</span>').join('')+'</div><div class="summary">'+[
- ['勝率',format(a.counts.VICTORY/n*100)+'%','全試行に対する割合'],['平均戦闘HP消費',format(a.loss*100)+'%',expression(a.loss)],['平均通常HP損失',format(a.hp),'最小 '+Math.min(...rows.map(r=>r.hpLoss))+' / 最大 '+Math.max(...rows.map(r=>r.hpLoss))],['通常HPが0',a.deaths+'回',format(a.deaths/n*100)+'%'],['平均戦闘時間',format(a.time,2)+'秒','上限100秒'],['戦闘後プルン',rows[0].plunAfter.toLocaleString(),'放棄時のみ減少']].map(([label,value,note])=>'<div class="metric"><span>'+label+'</span><strong>'+value+'</strong><small>'+note+'</small></div>').join('')+'</div>';
+ ['勝率',format(a.counts.VICTORY/n*100)+'%','全試行に対する割合'],['平均戦闘HP消費',format(a.loss*100)+'%',expressionTitle],['平均通常HP損失',format(a.hp),'最小 '+Math.min(...rows.map(r=>r.hpLoss))+' / 最大 '+Math.max(...rows.map(r=>r.hpLoss))],['通常HPが0',a.deaths+'回',format(a.deaths/n*100)+'%'],['平均戦闘時間',format(a.time,2)+'秒','上限100秒'],['戦闘後プルン',rows[0].plunAfter.toLocaleString(),'放棄時のみ減少']].map(([label,value,note])=>'<div class="metric"><span>'+label+'</span><strong>'+value+'</strong><small>'+note+'</small></div>').join('')+'</div>';
 }
 /** HPの階段状推移と、先頭試行の効果ログを描画する。 */
 function renderTrace(r){const points=[{seconds:0,playerHp:r.playerMax,enemyHp:r.enemyMax},...r.events,{seconds:r.seconds,playerHp:r.playerHp,enemyHp:r.enemyHp}],end=Math.max(1,r.seconds);
@@ -133,19 +91,20 @@ function showFrame(){if(!last)return;const r=last.rows[0],i=Number($('scrub').va
 function setBusy(value){busy=value;for(const el of document.querySelectorAll('#form input,#form select,#form button'))el.disabled=value;$('stop').disabled=!value;if(!value){$('csv').disabled=!last;$('log-csv').disabled=!last;}}
 /** 長い試行もブラウザーへ制御を返し、中止操作を受け付ける。 */
 async function run(mode){if(busy)return;$('error').textContent='';if(!$('form').reportValidity())return;let c=read();if(mode==='single')c.runs=1;
- try{if(mode==='compare'&&c.player.toughness===0)c.strategy='ABANDON_PLUN';validate(c);const modes=mode==='compare'?Object.keys(STRATEGIES).filter(s=>c.player.toughness>0||s==='ABANDON_PLUN'):[c.strategy];
- if((c.player.speed+c.enemy.speed)*c.runs*modes.filter(s=>s!=='ABANDON_PLUN').length>1000000)throw Error('処理量が大きすぎます。素早さまたは試行回数を下げてください（推定行動数100万以内）。');
+ try{validate(c);const available=(await api('preview',c)).strategies;if(mode==='compare'&&!available.includes(c.strategy))c.strategy=available[0];const modes=mode==='compare'?available:[c.strategy];
+
  cancelled=false;setBusy(true);$('status').textContent='計算中…';const groups=[];let done=0;const total=c.runs*modes.length;
- for(const strategy of modes){const config={...c,strategy},rows=[];for(let i=0;i<c.runs;i++){if(cancelled)throw Error('中止しました。前回の結果を保持しています。');rows.push(simulate(config,c.seed+i,i===0));done++;if(done%10===0){$('progress').value=done/total*100;$('status').textContent=done+' / '+total+'回';await new Promise(resolve=>setTimeout(resolve,0));}}groups.push({config,rows});}
- last=groups.find(g=>g.config.strategy===c.strategy)||groups[0];renderSummary(last.config,last.rows);renderTrace(last.rows[0]);$('comparison').innerHTML=mode==='compare'?'<h3>戦法ごとの比較</h3><div class="scroll"><table><thead><tr><th>戦法</th><th>勝率</th><th>逃走率</th><th>平均HP損失</th><th>死亡率</th><th>表情</th></tr></thead><tbody>'+groups.map(g=>{const a=aggregate(g.rows),n=g.rows.length;return '<tr><td>'+html(STRATEGIES[g.config.strategy])+'</td><td>'+format(a.counts.VICTORY/n*100)+'%</td><td>'+format(a.counts.ESCAPED/n*100)+'%</td><td>'+format(a.hp)+'</td><td>'+format(a.deaths/n*100)+'%</td><td>'+expression(a.loss)+'</td></tr>';}).join('')+'</tbody></table></div><p class="muted">サマリー・ログは選択中の戦法です。各戦法は同じシード列を使用。</p>':'';
+ for(const strategy of modes){const config={...c,strategy},rows=[];for(let i=0;i<c.runs;i++){if(cancelled)throw Error('中止しました。前回の結果を保持しています。');const batch=await api('simulate',{...config,start:i,count:Math.min(10,c.runs-i)});rows.push(...batch.rows);i+=batch.rows.length-1;done+=batch.rows.length;{$('progress').value=done/total*100;$('status').textContent=done+' / '+total+'回';await new Promise(resolve=>setTimeout(resolve,0));}}const prediction=await api('expression',{ratio:aggregate(rows).loss});groups.push({config,rows,expression:prediction.expression});}
+ if(cancelled)throw Error('中止しました。前回の結果を保持しています。');last=groups.find(g=>g.config.strategy===c.strategy)||groups[0];renderSummary(last.config,last.rows,last.expression);renderTrace(last.rows[0]);$('comparison').innerHTML=mode==='compare'?'<h3>戦法ごとの比較</h3><div class="scroll"><table><thead><tr><th>戦法</th><th>勝率</th><th>逃走率</th><th>平均HP損失</th><th>死亡率</th><th>表情</th></tr></thead><tbody>'+groups.map(g=>{const a=aggregate(g.rows),n=g.rows.length;return '<tr><td>'+html(STRATEGIES[g.config.strategy])+'</td><td>'+format(a.counts.VICTORY/n*100)+'%</td><td>'+format(a.counts.ESCAPED/n*100)+'%</td><td>'+format(a.hp)+'</td><td>'+format(a.deaths/n*100)+'%</td><td>'+g.expression+'</td></tr>';}).join('')+'</tbody></table></div><p class="muted">サマリー・ログは選択中の戦法です。各戦法は同じシード列を使用。</p>':'';
  $('results').classList.remove('stale');$('progress').value=100;$('status').textContent=total+'回の試行が完了しました。';
  }catch(error){$('error').textContent=error.message;}finally{setBusy(false);}}
 function download(name,content,type){const url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function csv(rows){return '\ufeff'+rows.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');}
-for(const side of ['player','enemy'])buildFields(side);$('preset').innerHTML=PRESETS.map((p,i)=>'<option value="'+i+'">'+p.name+'</option>').join('');fill('player',BASE);fill('enemy',PRESETS[0]);changed();
+async function initialize(){setBusy(true);try{const meta=await api('metadata');BASE=meta.base;PRESETS=meta.presets;STRATEGIES=meta.strategies;$('strategy').innerHTML=Object.entries(STRATEGIES).map(([key,label])=>'<option value="'+key+'">'+html(label)+'</option>').join('');for(const side of ['player','enemy'])buildFields(side);$('preset').innerHTML=PRESETS.map((p,i)=>'<option value="'+i+'">'+html(p.name)+'</option>').join('');fill('player',BASE);fill('enemy',PRESETS[0]);changed();setBusy(false);}catch(error){$('error').textContent=error.message;$('status').textContent='tools/start-battle-simulator.bat をダブルクリックして起動してください。';}}
 $('preset').addEventListener('change',()=>{fill('enemy',PRESETS[Number($('preset').value)]);changed();});$('reset-player').addEventListener('click',()=>{fill('player',BASE);changed();});$('form').addEventListener('input',ev=>{if(!['scrub','import'].includes(ev.target.id))changed();});$('form').addEventListener('change',ev=>{if(!['scrub','import'].includes(ev.target.id))changed();});$('form').addEventListener('submit',ev=>{ev.preventDefault();run('normal');});$('single').addEventListener('click',()=>run('single'));$('compare').addEventListener('click',()=>run('compare'));$('stop').addEventListener('click',()=>{cancelled=true;});$('scrub').addEventListener('input',showFrame);
-$('save').addEventListener('click',()=>{try{const c=read();validate(c);download('battle-conditions.json',JSON.stringify(c,null,2),'application/json');}catch(error){$('error').textContent=error.message;}});
-$('import').addEventListener('change',async()=>{try{const file=$('import').files[0];if(!file)return;if(file.size>50000)throw Error('条件ファイルは50KB以内にしてください。');const c=JSON.parse(await file.text());validate(c);fill('player',c.player);fill('enemy',c.enemy);for(const key of ['strategy','runs','seed','plun'])$(key).value=c[key];changed();$('error').textContent='';$('status').textContent='条件を読み込みました。実行して結果を更新してください。';}catch(error){$('error').textContent=error.message;}finally{$('import').value='';}});
+$('save').addEventListener('click',async()=>{try{const c=read();validate(c);await api('preview',c);download('battle-conditions.json',JSON.stringify(c,null,2),'application/json');}catch(error){$('error').textContent=error.message;}});
+$('import').addEventListener('change',async()=>{try{const file=$('import').files[0];if(!file)return;if(file.size>50000)throw Error('条件ファイルは50KB以内にしてください。');const c=JSON.parse(await file.text());validate(c);await api('preview',c);fill('player',c.player);fill('enemy',c.enemy);for(const key of ['strategy','runs','seed','plun'])$(key).value=c[key];changed();$('error').textContent='';$('status').textContent='条件を読み込みました。実行して結果を更新してください。';}catch(error){$('error').textContent=error.message;}finally{$('import').value='';}});
 $('csv').addEventListener('click',()=>{if(last)download('battle-trials.csv',csv([['戦法','seed','結果','秒','戦闘HP','相手戦闘HP','戦闘HP消費率','通常HP','通常HP損失','プルン','逃走試行回数'],...last.rows.map(r=>[STRATEGIES[last.config.strategy],r.seed,OUTCOMES[r.outcome],r.seconds,r.playerHp,r.enemyHp,r.lossRatio,r.hpAfter,r.hpLoss,r.plunAfter,r.escapeAttempts])]),'text/csv;charset=utf-8');});
 $('log-csv').addEventListener('click',()=>{if(last)download('battle-log.csv',csv([['秒','側','効果','量','主人公HP','相手HP'],...last.rows[0].events.map(e=>[e.seconds,e.playerActs?'主人公':'相手',e.type,e.amount,e.playerHp,e.enemyHp])]),'text/csv;charset=utf-8');});
+initialize();
 </script></body></html>

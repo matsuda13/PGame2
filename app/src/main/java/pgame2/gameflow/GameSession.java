@@ -487,7 +487,7 @@ public class GameSession {
         if (!pendingEncounter.canChoose(strategy)) throw new IllegalArgumentException("選択できない戦法です");
         if (strategy == BattleStrategy.ABANDON_PLUN) {
             int before = plun;
-            plun /= 2;
+            plun = BattleStrategy.plunAfterAvoidance(plun);
             battleMessage = pendingEncounter.enemy().fighter().name() + "との戦闘を回避した。"
                     + (before - plun) + " PLNを放棄。通常HP損失 0。";
             pendingEncounter = null;

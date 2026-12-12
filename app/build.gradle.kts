@@ -41,3 +41,13 @@ tasks.named<Test>("test") {
     // Use JUnit Platform for unit tests.
     useJUnitPlatform()
 }
+
+// 調整ツール専用。通常のゲーム起動にはサーバーを使用しない。
+tasks.register<JavaExec>("battleSimulator") {
+    group = "application"
+    description = "Javaの戦闘処理を使うローカル調整ツールを起動する"
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass = "pgame2.battle.simulator.BattleSimulatorServer"
+    workingDir = rootProject.projectDir
+    args(rootProject.file("tools/battle-simulator.html").absolutePath)
+}

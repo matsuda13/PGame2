@@ -1,9 +1,14 @@
 // 実行前に .\gradlew.bat :app:compileJava --offline でJava版をビルドする。
 // 実行: node tools/battle-simulator.test.cjs
-const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),{execFileSync,spawn}=require('node:child_process');
 const root=path.resolve(__dirname,'..'),html=fs.readFileSync(path.join(__dirname,'battle-simulator.html'),'utf8');
-const script=html.match(/<script id="battle-engine">([\s\S]*?)<\/script>/)[1];
-const context=vm.createContext({});vm.runInContext(script,context);const sim=context.BattleSim;
+// 実サーバーを起動し、HTTP経由の入力・出力とJavaの直接実行を照合する。
+async function main(){
+const server=spawn('java',['--class-path',path.join(root,'app/build/classes/java/main'),'pgame2.battle.simulator.BattleSimulatorServer',path.join(__dirname,'battle-simulator.html'),'--no-browser'],{stdio:['ignore','pipe','inherit']});
+try{
+const url=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Server startup timed out')),15000);server.on('error',reject);server.on('exit',code=>reject(Error('Server exited: '+code)));server.stdout.on('data',chunk=>{const m=chunk.toString().match(/http:\/\/127\.0\.0\.1:\d+\//);if(m){clearTimeout(timer);resolve(m[0]);}});});
+async function request(route,c,expected=200,headers={}){const params=new URLSearchParams();if(c)for(const [k,v] of Object.entries(c)){if(v&&typeof v==='object')for(const [key,value] of Object.entries(v))params.set(k+'.'+key,value);else params.set(k,v);}const r=await fetch(url+'api/'+route,c?{method:'POST',body:params,headers}:{headers});assert.equal(r.status,expected,route);return r.json();}
+const meta=await request('metadata');const sim={BASE:meta.base,PRESETS:meta.presets};
 const fighter=(values={})=>({...sim.BASE,...values});
 const config=(player={},enemy={},strategy='FIGHT',seed=7189)=>({player:fighter(player),enemy:fighter(enemy),strategy,seed,runs:1,plun:131});
 const cases=[];
@@ -18,7 +23,7 @@ cases.push(config({counter:500,speed:50},{attack:500,speed:100},'ESCAPE'));
 cases.push(config({attack:2147483647,firstStrike:2147483647,frenzy:2147483647,speed:100},{defense:2147483647,armor:2147483647,speed:1}));
 cases.push(config({normalHp:51,maxHp:101,toughness:1},{attack:30},'FIGHT'));
 for(const difference of [-25,0,1,25,99,100,125])for(const seed of [0,1,42,7189,2147483647])cases.push(config({speed:100+Math.max(0,difference)},{speed:100+Math.max(0,-difference)},'ESCAPE',seed));
-for(const c of cases)sim.validate(c);
+
 const keys=['normalHp','maxHp','attack','defense','toughness','speed','armor','regeneration','heavyStrike','frenzy','firstStrike','counter'];
 const dir=path.join(root,'app/build/balance-simulator');fs.mkdirSync(dir,{recursive:true});
 fs.writeFileSync(path.join(dir,'cases.tsv'),cases.map(c=>[...keys.map(k=>c.player[k]),...keys.map(k=>c.enemy[k]),c.strategy,c.seed].join('\t')).join('\n'));
@@ -31,18 +36,26 @@ class Oracle {
  public static void main(String[] args)throws Exception{
   for(String line:Files.readAllLines(Path.of(args[0]))){String[] v=line.split("\\t");var p=fighter(v,0);var b=new AutoBattle(p,fighter(v,12),BattleStrategy.valueOf(v[24]),new Random(Long.parseLong(v[25])));var events=b.advanceTo(100);
    System.out.println("R\\t"+b.outcome()+"\\t"+b.elapsed()+"\\t"+b.playerHp()+"\\t"+b.enemyHp()+"\\t"+p.normalHpAfter(b.playerHp(),Integer.parseInt(v[1])));
-   for(var e:events)System.out.println("E\\t"+e.seconds()+"\\t"+e.playerActs()+"\\t"+e.type()+"\\t"+e.amount());
+   for(var e:events)System.out.println("E\\t"+e.seconds()+"\\t"+e.playerActs()+"\\t"+e.type()+"\\t"+e.amount()+"\\t"+e.playerHp()+"\\t"+e.enemyHp());
   }
  }
 }`;
 fs.writeFileSync(path.join(dir,'Oracle.java'),java);
 const output=execFileSync('java',['--class-path',path.join(root,'app/build/classes/java/main'),path.join(dir,'Oracle.java'),path.join(dir,'cases.tsv')],{encoding:'utf8',maxBuffer:30*1024*1024});
-const expected=[];for(const line of output.trim().split(/\r?\n/)){const v=line.split('\t');if(v[0]==='R')expected.push({outcome:v[1],seconds:Number(v[2]),playerHp:Number(v[3]),enemyHp:Number(v[4]),hpAfter:Number(v[5]),events:[]});else expected.at(-1).events.push({seconds:Number(v[1]),playerActs:v[2]==='true',type:v[3],amount:Number(v[4])});}
+const expected=[];for(const line of output.trim().split(/\r?\n/)){const v=line.split('\t');if(v[0]==='R')expected.push({outcome:v[1],seconds:Number(v[2]),playerHp:Number(v[3]),enemyHp:Number(v[4]),hpAfter:Number(v[5]),events:[]});else expected.at(-1).events.push({seconds:Number(v[1]),playerActs:v[2]==='true',type:v[3],amount:Number(v[4]),playerHp:Number(v[5]),enemyHp:Number(v[6])});}
 assert.equal(expected.length,cases.length);
-for(let i=0;i<cases.length;i++){const actual=sim.simulate(cases[i],cases[i].seed,true),want=expected[i];for(const key of ['outcome','seconds','playerHp','enemyHp','hpAfter'])assert.equal(actual[key],want[key],'case '+i+' '+key);assert.equal(actual.events.length,want.events.length,'case '+i+' events');for(let j=0;j<want.events.length;j++)for(const key of ['seconds','playerActs','type','amount'])assert.equal(actual.events[j][key],want.events[j][key],'case '+i+' event '+j+' '+key);}
-// 回避・入力不正・境界は戦闘を生成しないためHTML側で別途検証する。
-for(const money of [0,1,131]){const c={...config({toughness:0},{},'ABANDON_PLUN'),plun:money};sim.validate(c);const r=sim.simulate(c);assert.equal(r.plunAfter,Math.floor(money/2));assert.equal(r.hpLoss,0);assert.equal(r.outcome,'AVOIDED');}
-assert.throws(()=>sim.validate(config({toughness:0})));assert.throws(()=>sim.validate(config({normalHp:101,maxHp:100})));assert.throws(()=>sim.validate(config({speed:0})));assert.throws(()=>sim.validate(config({attack:1.5})));assert.throws(()=>sim.validate(config({normalHp:2147483647,maxHp:2147483647,toughness:2147483647})));
-assert.equal(sim.expression(.25),'余裕そう');assert.equal(sim.expression(.250001),'冷や汗');assert.equal(sim.expression(.75),'冷や汗');assert.equal(sim.expression(.750001),'青ざめてプルプル');
-const guaranteed=sim.simulate(config({speed:75},{speed:75},'ESCAPE',7189),7189,true);assert.equal(guaranteed.escapeAttempts,6);assert.equal(guaranteed.outcome,'ESCAPED');
-console.log('PASS: '+cases.length+' Java/HTML differential cases (all events, times, damage, HP and outcomes), plus input/avoidance/guarantee/expression checks.');
+for(let i=0;i<cases.length;i++){const actual=(await request('simulate',{...cases[i],start:0,count:1})).rows[0],want=expected[i];for(const key of ['outcome','seconds','playerHp','enemyHp','hpAfter'])assert.equal(actual[key],want[key],'case '+i+' '+key);assert.equal(actual.events.length,want.events.length,'case '+i+' events');for(let j=0;j<want.events.length;j++)for(const key of ['seconds','playerActs','type','amount','playerHp','enemyHp'])assert.equal(actual.events[j][key],want.events[j][key],'case '+i+' event '+j+' '+key);}
+
+for(const money of [0,1,131]){const c={...config({toughness:0},{},'ABANDON_PLUN'),plun:money};const r=(await request('simulate',{...c,start:0,count:1})).rows[0];assert.equal(r.plunAfter,Math.floor(money/2));assert.equal(r.hpLoss,0);assert.equal(r.outcome,'AVOIDED');}
+for(const c of [config({toughness:0}),config({normalHp:101,maxHp:100}),config({speed:0}),config({attack:1.5}),config({normalHp:2147483647,maxHp:2147483647,toughness:2147483647}),config({speed:1000001})])await request('simulate',{...c,start:0,count:1},400);
+await request('simulate',{...config(),start:0,count:11},400);
+await request('preview',config(),403,{Origin:'https://example.com'});
+for(const [ratio,want] of [[.25,'余裕そう'],[.250001,'冷や汗'],[.75,'冷や汗'],[.750001,'青ざめてプルプル']])assert.equal((await request('expression',{ratio})).expression,want);
+const batch=await request('simulate',{...config({}, {}, 'ESCAPE',2147483647),runs:15,start:10,count:5});assert.equal(batch.rows.length,5);assert.equal(batch.rows[0].seed,2147483657);assert.equal(batch.rows[0].events.length,0);
+const preview=await request('preview',config({speed:175},{speed:75}));assert.equal(preview.chance,100);assert.equal(preview.playerHp,200);
+for(const match of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g))new vm.Script(match[1]);
+assert(!html.includes('function simulate('));assert(!html.includes('javaRandom'));
+console.log('PASS: '+cases.length+' HTTP/Java cases including full HP event snapshots; validation, batch seeds, presets, avoidance, expression and origin checks.');
+}finally{server.kill();}
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

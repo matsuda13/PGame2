@@ -17,8 +17,8 @@ public final class AutoBattle {
     public enum Outcome { ONGOING, VICTORY, DEFEAT, ESCAPED, DRAW }
     /** ログと演出で使用する発生種別。 */
     public enum EventType { ATTACK, REGENERATION, FRENZY, COUNTER, ESCAPE_FAILED, ESCAPE_SUCCEEDED }
-    /** 一回の効果。amountは表示するダメージ・回復量・現在攻撃力。 */
-    public record Event(double seconds, boolean playerActs, EventType type, int amount) { }
+    /** 一回の効果と適用直後の両者HP。amountは表示するダメージ・回復量・現在攻撃力。 */
+    public record Event(double seconds, boolean playerActs, EventType type, int amount, int playerHp, int enemyHp) { }
 
     /** 戦闘ごとに独立した両者の状態。 */
     private final FighterState player, enemy;
@@ -79,32 +79,32 @@ public final class AutoBattle {
         if (abilities.regeneration() > 0) {
             int restored = (int) Math.min(abilities.regeneration(), (long) actor.maxHp - actor.hp);
             actor.hp += restored;
-            events.add(new Event(elapsed, playerActs, EventType.REGENERATION, restored));
+            events.add(new Event(elapsed, playerActs, EventType.REGENERATION, restored, player.hp, enemy.hp));
         }
         if (abilities.frenzy() > 0) {
             actor.attack = actor.attack.multiply(BigDecimal.valueOf(100L + abilities.frenzy()).movePointLeft(2)).min(ATTACK_LIMIT);
-            events.add(new Event(elapsed, playerActs, EventType.FRENZY, displayedAttack(playerActs)));
+            events.add(new Event(elapsed, playerActs, EventType.FRENZY, displayedAttack(playerActs), player.hp, enemy.hp));
         }
         if (playerActs && escaping) {
             if (escapeFailures >= 5 || random.nextInt(100) < player().escapeChanceAgainst(enemy())) {
                 outcome = Outcome.ESCAPED;
-                events.add(new Event(elapsed, true, EventType.ESCAPE_SUCCEEDED, 0));
+                events.add(new Event(elapsed, true, EventType.ESCAPE_SUCCEEDED, 0, player.hp, enemy.hp));
             } else {
                 escapeFailures++;
-                events.add(new Event(elapsed, true, EventType.ESCAPE_FAILED, 0));
+                events.add(new Event(elapsed, true, EventType.ESCAPE_FAILED, 0, player.hp, enemy.hp));
             }
             return;
         }
         actor.attacks++;
         int damage = damage(actor, target);
         target.hp = Math.max(0, target.hp - damage);
-        events.add(new Event(elapsed, playerActs, EventType.ATTACK, damage));
+        events.add(new Event(elapsed, playerActs, EventType.ATTACK, damage, player.hp, enemy.hp));
         if (finishForHp()) return;
         // 0ダメージにも反撃する。反撃を通常攻撃として再帰処理しない。
         int counter = target.fighter.abilities().counter();
         if (counter > 0) {
             actor.hp = Math.max(0, actor.hp - counter);
-            events.add(new Event(elapsed, !playerActs, EventType.COUNTER, counter));
+            events.add(new Event(elapsed, !playerActs, EventType.COUNTER, counter, player.hp, enemy.hp));
             finishForHp();
         }
     }
