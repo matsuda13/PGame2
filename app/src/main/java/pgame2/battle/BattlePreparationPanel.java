@@ -47,7 +47,7 @@ public final class BattlePreparationPanel extends JPanel {
                 + "　防御力 " + stats.defense() + "　タフさ " + stats.toughness() + "　素早さ " + stats.speed()
                 + "<br>特殊能力：" + foe.abilities().description() + "<br><br>主人公の戦闘HP "
                 + encounter.player().maxBattleHp() + "　通常HP " + encounter.player().normalHp() + " / "
-                + encounter.normalMaxHp() + "</html>");
+                + encounter.normalMaxHp() + "<br>敗北時のみ通常最大HPの半分を失います。</html>");
         JPanel information = new JPanel(new BorderLayout(16, 0));
         information.setOpaque(false);
         information.add(details, BorderLayout.CENTER);

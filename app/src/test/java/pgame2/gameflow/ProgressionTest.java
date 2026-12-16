@@ -36,7 +36,7 @@ class ProgressionTest {
         game.chooseBattleStrategy(pgame2.battle.BattleStrategy.ESCAPE);
         var first = game.getPendingBattle();
         assertNotNull(first);
-        assertEquals(150, first.playerHp());
+        assertEquals(200, first.playerHp());
         assertFalse(game.shouldEndDay());
         assertThrows(IllegalStateException.class, game::nextDay);
         assertThrows(IllegalStateException.class, () -> game.execute(REST));
@@ -52,7 +52,8 @@ class ProgressionTest {
         game.work(game.getDailyWork().getFirst());
         game.chooseBattleStrategy(pgame2.battle.BattleStrategy.ESCAPE);
         assertNotSame(first, game.getPendingBattle());
-        assertEquals(100, game.getPendingBattle().playerHp());
+        assertEquals(50, game.getHp());
+        assertEquals(200, game.getPendingBattle().playerHp());
         game.getPendingBattle().advanceTo(100);
         game.confirmBattleResult();
         game.work(game.getDailyWork().getFirst());

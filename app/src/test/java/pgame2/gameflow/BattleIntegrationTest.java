@@ -17,7 +17,13 @@ class BattleIntegrationTest {
     /** 労働後HPで戦闘を開始し、敗北と死亡を区別して結果を一度だけ反映する。 */
     @Test void defeatUsesPostWorkHpAndAppliesOnce() {
         for (int startingHp : new int[] {75, 74}) {
-            var game = game();
+            // 同速の先攻・後攻にそれぞれ最小・最大倍率を割り当て、敗北を再現する。
+            var game = new GameSession(new Random() {
+                private int attacks;
+                @Override public int nextInt(int bound) {
+                    return bound == 21 && attacks++ % 2 == 1 ? 20 : 0;
+                }
+            });
             game.changeHp(BigDecimal.valueOf(startingHp - 100));
             game.work(game.getDailyWork().getFirst());
             int battleStartHp = startingHp - 25;
@@ -27,7 +33,9 @@ class BattleIntegrationTest {
             assertThrows(IllegalStateException.class, game::confirmBattleResult);
             game.chooseBattleStrategy(BattleStrategy.FIGHT);
             assertThrows(IllegalStateException.class, () -> game.chooseBattleStrategy(BattleStrategy.ABANDON_PLUN));
+            assertEquals(200, game.getPendingBattle().playerHp());
             game.getPendingBattle().advanceTo(100);
+            assertEquals(pgame2.battle.AutoBattle.Outcome.DEFEAT, game.getPendingBattle().outcome());
             assertEquals(battleStartHp, game.getHp());
             game.confirmBattleResult();
             assertEquals(startingHp == 75 ? 1 : 0, game.getHp());

@@ -51,6 +51,24 @@ for(const c of [config({toughness:0}),config({normalHp:101,maxHp:100}),config({s
 await request('simulate',{...config(),start:0,count:11},400);
 await request('preview',config(),403,{Origin:'https://example.com'});
 for(const [ratio,want] of [[.25,'余裕そう'],[.250001,'冷や汗'],[.75,'冷や汗'],[.750001,'青ざめてプルプル']])assert.equal((await request('expression',{ratio})).expression,want);
+// 勝敗・残り戦闘HPと通常HPの精算を独立に検証する。
+async function trial(c){return (await request('simulate',{...c,start:0,count:1})).rows[0];}
+for(const [hp,max,after] of [[100,100,50],[50,100,1],[49,100,0],[80,101,29],[51,101,1],[50,101,0]]){
+ const c=config({normalHp:hp,maxHp:max},{attack:1000,speed:100});
+ const view=await request('preview',c),r=await trial(c);
+ assert.equal(view.playerHp,200);assert.equal(view.hpAfterDefeat,after);
+ assert.equal(r.outcome,'DEFEAT');assert.equal(r.hpAfter,after);assert.equal(r.hpLoss,hp-after);
+}
+for(const [strategy,enemy,outcome] of [['FIGHT',{speed:100,attack:2},'VICTORY'],['ESCAPE',{speed:100,attack:2},'ESCAPED'],['FIGHT',{speed:100,attack:2,armor:1000},'DRAW']]){
+ const r=await trial(config({normalHp:1,defense:0},enemy,strategy));
+ assert.equal(r.outcome,outcome);assert(r.playerHp<200);assert.equal(r.hpAfter,1);assert.equal(r.hpLoss,0);
+}
+const custom=config({normalHp:1},{battleHpOverride:168,regeneration:999});
+delete custom.enemy.normalHp;delete custom.enemy.maxHp;
+assert.equal((await request('preview',custom)).enemyHp,168);
+const customRow=await trial(custom);assert.equal(customRow.enemyMax,168);
+assert(customRow.events.some(e=>e.type==='REGENERATION'&&e.enemyHp===168));
+await request('preview',config({},{battleHpOverride:-1}),400);
 const batch=await request('simulate',{...config({}, {}, 'ESCAPE',2147483647),runs:15,start:10,count:5});assert.equal(batch.rows.length,5);assert.equal(batch.rows[0].seed,2147483657);assert.equal(batch.rows[0].events.length,0);
 const preview=await request('preview',config({speed:175},{speed:75}));assert.equal(preview.chance,100);assert.equal(preview.playerHp,200);
 for(const match of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g))new vm.Script(match[1]);

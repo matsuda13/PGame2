@@ -27,7 +27,7 @@ public final class BattleSimulator {
     /** 入力画面へ戦闘参加者を展開する。 */
     private static Map<String, Object> fighterData(BattleFighter f) {
         var s = f.stats(); var a = f.abilities();
-        return object("name", f.name(), "normalHp", f.normalHp(), "maxHp", f.normalHp(),
+        return object("name", f.name(), "battleHpOverride", f.battleHpOverride(), "normalHp", f.normalHp(), "maxHp", f.normalHp(),
                 "attack", s.attack(), "defense", s.defense(), "toughness", s.toughness(), "speed", s.speed(),
                 "armor", a.armor(), "regeneration", a.regeneration(), "heavyStrike", a.heavyStrike(),
                 "frenzy", a.frenzy(), "firstStrike", a.firstStrike(), "counter", a.counter());
@@ -38,14 +38,17 @@ public final class BattleSimulator {
         String name = data.get(side + ".name");
         if (name == null || name.isBlank() || name.length() > 50)
             throw new IllegalArgumentException("名前は1〜50文字で入力してください。");
-        int hp = integer(data, side + ".normalHp", 1, Integer.MAX_VALUE);
-        int max = integer(data, side + ".maxHp", 1, Integer.MAX_VALUE);
-        if (hp > max) throw new IllegalArgumentException("通常HPは通常最大HP以下にしてください。");
+        boolean enemy = side.equals("enemy");
+        int hp = enemy ? GameSession.MAX_HP : integer(data, "player.normalHp", 1, Integer.MAX_VALUE);
+        if (!enemy && hp > integer(data, "player.maxHp", 1, Integer.MAX_VALUE))
+            throw new IllegalArgumentException("通常HPは通常最大HP以下にしてください。");
+        int override = enemy && data.containsKey("enemy.battleHpOverride")
+                ? number(data, side, "battleHpOverride") : 0;
         var f = new BattleFighter(name, hp, new BattleStats(number(data, side, "attack"), number(data, side, "defense"),
                 number(data, side, "toughness"), number(data, side, "speed")),
                 new BattleAbilities(number(data, side, "armor"), number(data, side, "regeneration"),
                         number(data, side, "heavyStrike"), number(data, side, "frenzy"),
-                        number(data, side, "firstStrike"), number(data, side, "counter")));
+                        number(data, side, "firstStrike"), number(data, side, "counter")), override);
         try { f.maxBattleHp(); }
         catch (ArithmeticException ex) { throw new IllegalArgumentException("戦闘HPが整数上限を超えています。", ex); }
         return f;
@@ -72,7 +75,8 @@ public final class BattleSimulator {
         var p = fighter(data, "player"); var e = fighter(data, "enemy");
         var encounter = new BattleEncounter(p, integer(data, "player.maxHp", 1, Integer.MAX_VALUE),
                 new EnemyCatalog.Enemy(1, e, "", ""));
-        return object("playerHp", p.maxBattleHp(), "enemyHp", e.maxBattleHp(),
+        return object("hpAfterDefeat", p.normalHpAfter(0, encounter.normalMaxHp()),
+                "playerHp", p.maxBattleHp(), "enemyHp", e.maxBattleHp(),
                 "playerInterval", 100.0 / p.stats().speed(), "enemyInterval", 100.0 / e.stats().speed(),
                 "chance", p.stats().escapeChanceAgainst(e.stats()), "strategies",
                 Arrays.stream(BattleStrategy.values()).filter(encounter::canChoose).map(Enum::name).toList());

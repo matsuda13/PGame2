@@ -106,7 +106,7 @@ class TrainingTest {
         assertNotNull(battle);
         assertEquals(new BattleStats(21, 11, 11, 76), battle.player());
         assertEquals(BattleStats.INITIAL, battle.enemy());
-        assertEquals(105, battle.playerHp());
+        assertEquals(210, battle.playerHp());
         assertThrows(IllegalStateException.class, () -> game.train(SPEED, 1));
     }
     /** 死亡する鍛錬でも適用済みの教本は使用済みにする。 */

@@ -10,14 +10,23 @@ class BattleRulesTest {
         return new BattleFighter("主人公", hp, new BattleStats(20, 10, toughness, 75), BattleAbilities.NONE);
     }
 
-    /** 設計の計算例と最終HPの切り捨てを検証する。 */
-    @Test void normalHpRoundsOnlyAtFinalValue() {
-        assertEquals(50, fighter(100, 10).normalHpAfter(100, 100));
-        assertEquals(16, fighter(50, 20).normalHpAfter(50, 100));
-        assertEquals(63, fighter(80, 50).normalHpAfter(380, 100));
-        assertEquals(46, fighter(50, 20).normalHpAfter(140, 100));
-        assertEquals(56, fighter(51, 1).maxBattleHp());
-        assertEquals(51, fighter(51, 1).normalHpAfter(56, 100));
+    /** 通常HPが異なっても戦闘内容は同じで、次戦の開始時には全快する。 */
+    @Test void battleHpDependsOnlyOnToughnessUnlessOverridden() {
+        var enemy = new BattleFighter("敵", 1, BattleStats.INITIAL, BattleAbilities.NONE, 168);
+        var full = new AutoBattle(fighter(100, 10), enemy, BattleStrategy.FIGHT, new Random(42));
+        var low = new AutoBattle(fighter(1, 10), enemy, BattleStrategy.FIGHT, new Random(42));
+        assertEquals(200, low.playerHp());
+        assertEquals(168, low.enemyHp());
+        assertEquals(full.advanceTo(100), low.advanceTo(100));
+        assertEquals(110, fighter(51, 1).maxBattleHp());
+        assertEquals(200, new AutoBattle(low.playerFighter(), enemy, BattleStrategy.FIGHT, new Random(42)).playerHp());
+    }
+
+    /** 瀕死で生還しても通常HPは維持し、敗北時だけ最終値を切り捨てる。 */
+    @Test void onlyDefeatCostsNormalHp() {
+        assertEquals(1, fighter(1, 10).normalHpAfter(1, 100));
+        assertEquals(80, fighter(80, 50).normalHpAfter(1, 101));
+        assertEquals(29, fighter(80, 50).normalHpAfter(0, 101));
     }
 
     /** 死亡回避は可変最大HPの50%以上に適用し、49%では死亡する。 */
@@ -26,7 +35,7 @@ class BattleRulesTest {
         assertEquals(0, fighter(49, 10).normalHpAfter(0, 100));
         assertEquals(0, fighter(50, 10).normalHpAfter(0, 101));
         assertEquals(1, fighter(51, 10).normalHpAfter(0, 101));
-        assertEquals(1, fighter(100, 10).normalHpAfter(0, 100));
+        assertEquals(50, fighter(100, 10).normalHpAfter(0, 100));
     }
 
     /** タフさ0は回避だけを許可する。 */

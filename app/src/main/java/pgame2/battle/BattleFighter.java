@@ -3,28 +3,33 @@ package pgame2.battle;
 import java.util.Objects;
 
 /** 遭遇時に固定する戦闘参加者。通常HPは戦闘中に変更しない。 */
-public record BattleFighter(String name, int normalHp, BattleStats stats, BattleAbilities abilities) {
+public record BattleFighter(String name, int normalHp, BattleStats stats, BattleAbilities abilities,
+                            int battleHpOverride) {
+    /** 個別指定がない参加者はタフさから最大戦闘HPを決める。 */
+    public BattleFighter(String name, int normalHp, BattleStats stats, BattleAbilities abilities) {
+        this(name, normalHp, stats, abilities, 0);
+    }
+
     public BattleFighter {
+        if (battleHpOverride < 0) throw new IllegalArgumentException("戦闘HPの個別指定は0以上が必要です");
         Objects.requireNonNull(name);
         Objects.requireNonNull(stats);
         Objects.requireNonNull(abilities);
         if (normalHp <= 0) throw new IllegalArgumentException("開始時の通常HPは1以上が必要です");
     }
 
-    /** 表示する初期戦闘HPを、倍率の端数を保持したまま算出する。 */
+    /** 毎戦全快する。敵の個別指定が0なら両者共通の基本式を使う。 */
     public int maxBattleHp() {
-        return Math.toIntExact((long) normalHp * (10L + stats.toughness()) / 10);
+        return battleHpOverride > 0 ? battleHpOverride : Math.toIntExact(100L + 10L * stats.toughness());
     }
 
-    /** 通常HPの最終値を切り捨て、開始時点の健康状態による死亡回避を適用する。 */
+    /** 戦闘HPが0の敗北時だけ、開始時の通常最大HPの半分を失う。 */
     public int normalHpAfter(int remainingBattleHp, int normalMaxHp) {
-        if (remainingBattleHp < 0 || remainingBattleHp > maxBattleHp())
-            throw new IllegalArgumentException("戦闘HPが範囲外です");
-        long denominator = 10L + stats.toughness();
-        long numerator = (long) (maxBattleHp() - remainingBattleHp) * 10;
-        // floor(開始HP - 損失 / 倍率)を整数の除算で正確に求める。
-        long after = normalHp - (numerator + denominator - 1) / denominator;
-        int minimum = (long) normalHp * 2 >= normalMaxHp ? 1 : 0;
-        return (int) Math.max(minimum, after);
+        if (remainingBattleHp < 0 || remainingBattleHp > maxBattleHp() || normalMaxHp < normalHp)
+            throw new IllegalArgumentException("HPが範囲外です");
+        if (remainingBattleHp > 0) return normalHp;
+        // 2倍した値で生存条件を判定し、奇数の最大HPでも最終値だけを切り捨てる。
+        long twiceAfter = 2L * normalHp - normalMaxHp;
+        return twiceAfter < 0 ? 0 : Math.max(1, (int) (twiceAfter / 2));
     }
 }
