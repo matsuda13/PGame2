@@ -24,7 +24,7 @@ public final class AutoBattle {
     private final FighterState player, enemy;
     /** 開始前に選ばれた戦法。 */
     private final BattleStrategy strategy;
-    /** 本番と予測で共有しない逃走判定用の乱数。 */
+    /** 本番と予測で共有しない攻撃倍率・逃走判定用の乱数。 */
     private final RandomGenerator random;
     /** 最後に処理した経過秒数。終了時には決着時刻となる。 */
     private double elapsed;
@@ -110,7 +110,7 @@ public final class AutoBattle {
     }
 
     /** 全ての軽減・追加・倍率を適用してから、表示ダメージを切り捨てる。 */
-    private static int damage(FighterState actor, FighterState target) {
+    private int damage(FighterState actor, FighterState target) {
         BattleAbilities abilities = actor.fighter.abilities();
         BigDecimal denominator = BigDecimal.valueOf(100L + target.fighter.stats().defense());
         BigDecimal numerator = actor.attack.multiply(BigDecimal.valueOf(100));
@@ -121,6 +121,8 @@ public final class AutoBattle {
             numerator = numerator.add(denominator.multiply(BigDecimal.valueOf(abilities.heavyStrike())));
         if (actor.attacks == 1 && abilities.firstStrike() > 0)
             numerator = numerator.multiply(BigDecimal.valueOf(abilities.firstStrike()));
+        // 両者とも攻撃ごとに90〜110%を均等抽選する。固定反撃は対象外。
+        numerator = numerator.multiply(BigDecimal.valueOf(90 + random.nextInt(21), 2));
         return numerator.divide(denominator, 0, RoundingMode.FLOOR).min(BigDecimal.valueOf(Integer.MAX_VALUE)).intValueExact();
     }
 

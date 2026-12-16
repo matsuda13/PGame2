@@ -14,11 +14,33 @@ class AutoBattleTest {
     }
     /** 戦闘用の独立した乱数を用意する。 */
     private AutoBattle fight(BattleFighter player, BattleFighter enemy) {
-        return new AutoBattle(player, enemy, BattleStrategy.FIGHT, new Random(1));
+        return new AutoBattle(player, enemy, BattleStrategy.FIGHT, new Random() { @Override public int nextInt(int bound) { assertEquals(21, bound); return 10; } });
     }
     /** 逃走失敗を再現する。 */
     private Random failure() {
-        return new Random() { @Override public int nextInt(int bound) { return 99; } };
+        return new Random() { @Override public int nextInt(int bound) { return bound == 21 ? 10 : 99; } };
+    }
+
+    /** 同時刻の両者が別々に抽選し、反撃は倍率を消費しない。 */
+    @Test void attackRollsIncludeBothEndpointsAndExcludeCounters() {
+        var f = fighter(20, 10, 10, 75, new BattleAbilities(0, 0, 0, 0, 0, 7));
+        var rolls = new java.util.ArrayDeque<>(java.util.List.of(0, 20, 10, 1));
+        var battle = new AutoBattle(f, f, BattleStrategy.FIGHT, new Random() {
+            @Override public int nextInt(int bound) { assertEquals(21, bound); return rolls.remove(); }
+        });
+        assertEquals(java.util.List.of(16, 7, 20, 7, 18, 7, 16, 7),
+                battle.advanceTo(3).stream().map(AutoBattle.Event::amount).toList());
+    }
+
+    /** 初撃と強撃にも合算後に倍率を掛け、途中の小数を保持する。 */
+    @Test void varianceAppliesAfterAbilities() {
+        var p = fighter(20, 0, 10, 100, new BattleAbilities(0, 0, 10, 0, 2, 0));
+        var e = fighter(1, 10, 10, 1, new BattleAbilities(2, 0, 0, 0, 0, 0));
+        var battle = new AutoBattle(p, e, BattleStrategy.FIGHT, new Random() {
+            @Override public int nextInt(int bound) { return bound - 1; }
+        });
+        assertEquals(java.util.List.of(35, 17, 28),
+                battle.advanceTo(3).stream().map(AutoBattle.Event::amount).toList());
     }
 
     /** 新初期能力では同時刻に主人公が先行し、致死攻撃後は行動しない。 */
@@ -149,7 +171,7 @@ class AutoBattleTest {
             assertEquals(values[2], player.stats().escapeChanceAgainst(enemy.stats()));
             for (int roll : new int[] {values[2] - 1, Math.min(99, values[2])}) {
                 var battle = new AutoBattle(player, enemy, BattleStrategy.ESCAPE, new Random() {
-                    @Override public int nextInt(int bound) { assertEquals(100, bound); return roll; }
+                    @Override public int nextInt(int bound) { if (bound == 21) return 10; assertEquals(100, bound); return roll; }
                 });
                 var events = battle.advanceTo(100.0 / values[0]);
                 assertEquals(roll < values[2] ? ESCAPED : ONGOING, battle.outcome());
