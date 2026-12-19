@@ -33,12 +33,17 @@ public final class BattleDialog extends JDialog {
 
     /** 主人公情報、戦闘風景、ログ、敵情報の4領域を組み立てる。 */
     public BattleDialog(Window owner, AutoBattle battle, EnemyCatalog.Enemy enemy) {
+        this(owner, battle, enemy, "background.png");
+    }
+
+    /** 戦場ごとの背景で観戦画面を開く。 */
+    public BattleDialog(Window owner, AutoBattle battle, EnemyCatalog.Enemy enemy, String background) {
         super(owner, "オートバトル", ModalityType.APPLICATION_MODAL);
         this.battle = battle;
         this.enemy = enemy;
         BufferedImage playerImage = BattleArtwork.image("player.png");
         BufferedImage enemyImage = BattleArtwork.image(enemy.imageName());
-        scene = new Scene(playerImage, enemyImage, BattleArtwork.image("background.png"));
+        scene = new Scene(playerImage, enemyImage, BattleArtwork.image(background));
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         JPanel content = new JPanel(new BorderLayout(12, 12));
         content.setBackground(PAPER);

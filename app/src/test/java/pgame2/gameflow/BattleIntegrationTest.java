@@ -9,24 +9,29 @@ import pgame2.item.Item;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BattleIntegrationTest {
-    /** 荷役とトカゲ戦士への遭遇を固定する。 */
+    /** 採取とトカゲ戦士への遭遇を固定する。 */
+    private Random gathering() {
+        return new Random() { @Override public int nextInt(int bound) { return bound - 1; } };
+    }
+
+    /** 遭遇と敵抽選を固定する。 */
     private GameSession game() {
-        return new GameSession(new Random() { @Override public int nextInt(int bound) { return 0; } });
+        return new GameSession(new Random() { @Override public int nextInt(int bound) { return 0; } }, gathering());
     }
 
     /** 労働後HPで戦闘を開始し、敗北と死亡を区別して結果を一度だけ反映する。 */
     @Test void defeatUsesPostWorkHpAndAppliesOnce() {
-        for (int startingHp : new int[] {75, 74}) {
+        for (int startingHp : new int[] {90, 89}) {
             // 同速の先攻・後攻にそれぞれ最小・最大倍率を割り当て、敗北を再現する。
             var game = new GameSession(new Random() {
                 private int attacks;
                 @Override public int nextInt(int bound) {
                     return bound == 21 && attacks++ % 2 == 1 ? 20 : 0;
                 }
-            });
+            }, gathering());
             game.changeHp(BigDecimal.valueOf(startingHp - 100));
             game.work(game.getDailyWork().getFirst());
-            int battleStartHp = startingHp - 25;
+            int battleStartHp = startingHp - 40;
             assertEquals(battleStartHp, game.getPendingEncounter().player().normalHp());
             assertThrows(IllegalStateException.class, game::nextDay);
             assertThrows(IllegalStateException.class, () -> game.execute(GameSession.Action.REST));
@@ -38,8 +43,8 @@ class BattleIntegrationTest {
             assertEquals(pgame2.battle.AutoBattle.Outcome.DEFEAT, game.getPendingBattle().outcome());
             assertEquals(battleStartHp, game.getHp());
             game.confirmBattleResult();
-            assertEquals(startingHp == 75 ? 1 : 0, game.getHp());
-            assertEquals(startingHp == 74, game.isGameOver());
+            assertEquals(startingHp == 90 ? 1 : 0, game.getHp());
+            assertEquals(startingHp == 89, game.isGameOver());
             assertFalse(game.hasPendingEncounter());
             assertThrows(IllegalStateException.class, game::confirmBattleResult);
         }
@@ -53,7 +58,7 @@ class BattleIntegrationTest {
             game.changePlun(BigDecimal.valueOf(money - game.getPlun()));
             game.chooseBattleStrategy(BattleStrategy.ABANDON_PLUN);
             assertEquals(money / 2, game.getPlun());
-            assertEquals(75, game.getHp());
+            assertEquals(60, game.getHp());
             assertEquals(0, game.getLastBattleHpLoss());
             assertNull(game.getPendingBattle());
             assertFalse(game.hasPendingEncounter());

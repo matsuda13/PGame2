@@ -9,6 +9,7 @@ import pgame2.animation.AnimationEffectManager;
 import java.awt.*;
 import java.util.EnumMap;
 import javax.swing.*;
+import pgame2.dungeon.DungeonDialog;
 import javax.swing.border.EmptyBorder;
 import pgame2.gameflow.GameSession;
 import pgame2.gameflow.GameSession.Action;
@@ -140,6 +141,10 @@ public class MainMenu extends JPanel {
         actions.setOpaque(false);
         for (Action action : Action.values()) {
             actions.add(createAction(action));
+            if (action == Action.WORK) {
+                actions.add(Box.createHorizontalStrut(10));
+                actions.add(createDungeon());
+            }
             actions.add(Box.createHorizontalStrut(10));
         }
         actions.add(createShop(Merchant.PERMANENT));
@@ -153,6 +158,29 @@ public class MainMenu extends JPanel {
         scroll.getViewport().setOpaque(false);
         scroll.getHorizontalScrollBar().setUnitIncrement(24);
         return scroll;
+    }
+
+    /** 入口の閲覧は挑戦済みでも可能。 */
+    private final JButton explore = button("入口を見る");
+    /** 本日の挑戦権と踏破印。 */
+    private final JLabel dungeonInfo = label("", 15);
+
+    /** 地下水路から帰還したときだけ行動完了として記録する。 */
+    private JPanel createDungeon() {
+        JPanel card = actionCard("探索");
+        card.add(dungeonInfo, BorderLayout.CENTER);
+        explore.addActionListener(event -> {
+            hoveredAction = null;
+            clearActionPreview();
+            boolean used = session.dungeonUsed();
+            new DungeonDialog(SwingUtilities.getWindowAncestor(this), session).setVisible(true);
+            if (!used && session.dungeonUsed()) {
+                append(session.dungeonSummary());
+                actionCompleted("探索");
+            }
+        });
+        card.add(explore, BorderLayout.SOUTH);
+        return card;
     }
 
     /** 共通のカード寸法と内部レイアウトを設定する。 */
@@ -476,6 +504,9 @@ public class MainMenu extends JPanel {
 
     /** 最新の状態と実行条件を表示へ反映する。 */
     private void refresh() {
+        explore.setEnabled(!session.isGameOver() && !session.hasPendingEncounter());
+        dungeonInfo.setText("<html>地下水路" + (session.conquered() ? " 【踏破】" : "")
+                + "<br>残り " + (session.dungeonUsed() ? 0 : 1) + " / 1 回<br><br>1戦 2時間<br>全3階・途中帰還可</html>");
         boolean travelerAvailable = session.isTravelerDay();
         travelerCard.setVisible(travelerAvailable);
         travelerGap.setVisible(travelerAvailable);

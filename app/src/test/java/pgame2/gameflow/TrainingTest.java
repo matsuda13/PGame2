@@ -90,6 +90,8 @@ class TrainingTest {
         assertEquals(100, game.getHp());
         assertEquals(20, game.getBattleStats().attack());
         assertEquals("", game.unavailableReason(GameSession.Action.WORK));
+        assertThrows(IllegalStateException.class, () -> game.startDungeonBattle(
+                pgame2.dungeon.DungeonRun.Room.CELLAR, pgame2.battle.BattleStrategy.FIGHT));
         game.train(ATTACK, 1);
         assertEquals(0, game.getHours());
         assertThrows(IllegalStateException.class, () -> game.train(ATTACK, 1));
@@ -97,7 +99,11 @@ class TrainingTest {
     }
     /** 育成後の値を次の戦闘へ渡し、敵の能力は変更しない。 */
     @Test void battleUsesTrainedStatsAndBlocksFurtherTraining() {
-        GameSession game = game(0);
+        GameSession game = new GameSession(new Random() {
+            @Override public int nextInt(int bound) { return 0; }
+        }, new Random() {
+            @Override public int nextInt(int bound) { return bound - 1; }
+        });
         for (TrainingAbility ability : TrainingAbility.values()) game.train(ability, 1);
         game.work(game.getDailyWork().getFirst());
         assertThrows(IllegalStateException.class, () -> game.train(SPEED, 1));

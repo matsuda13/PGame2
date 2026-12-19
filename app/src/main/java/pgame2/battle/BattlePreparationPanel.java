@@ -33,6 +33,11 @@ public final class BattlePreparationPanel extends JPanel {
 
     /** 敵の肖像と、予測に応じて切り替わる主人公の表情を表示する。 */
     public BattlePreparationPanel(BattleEncounter encounter, int plun, Consumer<BattleStrategy> confirm) {
+        this(encounter, plun, confirm, null);
+    }
+
+    /** 探索ではプルン放棄の代わりに道の選び直しを許可する。 */
+    public BattlePreparationPanel(BattleEncounter encounter, int plun, Consumer<BattleStrategy> confirm, Runnable back) {
         super(new BorderLayout(18, 18));
         this.encounter = encounter;
         this.plun = plun;
@@ -63,6 +68,7 @@ public final class BattlePreparationPanel extends JPanel {
         ButtonGroup group = new ButtonGroup();
         selected = encounter.canChoose(BattleStrategy.FIGHT) ? BattleStrategy.FIGHT : BattleStrategy.ABANDON_PLUN;
         for (BattleStrategy strategy : BattleStrategy.values()) {
+            if (back != null && strategy == BattleStrategy.ABANDON_PLUN) continue;
             JRadioButton button = new JRadioButton(strategy.toString());
             button.setOpaque(false);
             button.setEnabled(encounter.canChoose(strategy));
@@ -70,6 +76,12 @@ public final class BattlePreparationPanel extends JPanel {
             button.addActionListener(event -> { selected = strategy; updateSelection(); });
             group.add(button);
             strategies.add(button);
+        }
+        if (back != null) {
+            JButton cancel = new JButton("道の選択に戻る");
+            cancel.addActionListener(event -> back.run());
+            strategies.add(cancel);
+            start.setText("2時間使って戦う");
         }
         middle.add(strategies, BorderLayout.CENTER);
         expression.setPreferredSize(new Dimension(240, 210));
