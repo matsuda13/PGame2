@@ -67,7 +67,10 @@ class WorkTest {
         while (game.getDay() < 9) game.nextDay();
         Work sewing = game.getDailyWork().getFirst();
         assertEquals("sewing", sewing.id());
-        assertEquals(30, game.previewWork(sewing).battleChance());
+        assertEquals(0, game.previewWork(sewing).battleChance());
+        int[] boosted = {0, 0, 0, 32, 31};
+        for (int i = 0; i < boosted.length; i++)
+            assertEquals(boosted[i], game.previewWork(Work.CATALOG.get(i)).battleChance());
         var result = game.work(sewing);
         assertFalse(result.battleOccurred());
         assertNull(game.getPendingBattle());
@@ -75,8 +78,8 @@ class WorkTest {
     }
 
     /** 労働ごとの発生率の直前・境界と、戦闘待ちの操作禁止を確認する。 */
-    @Test void battleChanceUsesSelectedWorkAndPreservesNormalHp() {
-        for (int index : new int[] {0, 1, 3, 4}) {
+    @Test void battleChanceUsesSelectedWorkAndAppliesHpOnlyOnConfirmation() {
+        for (int index : new int[] {3, 4}) {
             int chance = Work.CATALOG.get(index).battleChance();
             for (int roll : new int[] {chance - 1, chance}) {
                 GameSession game = new GameSession(fixed(roll), fixed(index));
@@ -87,9 +90,13 @@ class WorkTest {
                     int hp = game.getHp();
                     assertThrows(IllegalStateException.class, () -> game.work(work));
                     assertThrows(IllegalStateException.class, game::nextDay);
+                    var encounter = game.getPendingEncounter();
+                    game.chooseBattleStrategy(pgame2.battle.BattleStrategy.FIGHT);
                     game.getPendingBattle().advanceTo(100);
-                    game.confirmBattleResult();
+                    int expectedHp = encounter.player().normalHpAfter(game.getPendingBattle().playerHp(), encounter.normalMaxHp());
                     assertEquals(hp, game.getHp());
+                    game.confirmBattleResult();
+                    assertEquals(expectedHp, game.getHp());
                 }
             }
         }

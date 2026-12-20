@@ -10,11 +10,11 @@ public record Work(String id, String name, String description, int hours, int hp
     public static final int EFFICIENCY_REWARD_PERCENT = 10;
     /** 初期解放済みの労働。 */
     public static final List<Work> CATALOG = List.of(
-            initial("hauling", "荷役", "町に届いた荷物を運ぶ。", 4, 25, 30, 15, 1),
-            initial("bridge", "橋作り", "川に架かる橋を組み立てる。", 6, 40, 60, 15, 2),
+            initial("hauling", "荷役", "町に届いた荷物を運ぶ。", 4, 25, 30, 0, 0),
+            initial("bridge", "橋作り", "川に架かる橋を組み立てる。", 6, 40, 60, 0, 0),
             initial("sewing", "針仕事", "針と糸で布を丁寧に縫う。", 2, 10, 15, 0, 0),
-            initial("mining", "採掘", "岩を砕いて鉱石を掘り出す。", 7, 50, 130, 25, 3),
-            initial("gathering", "採取", "野山で暮らしに役立つ素材を集める。", 5, 40, 100, 25, 2));
+            initial("mining", "採掘", "岩を砕いて鉱石を掘り出す。", 7, 50, 130, 2, 3),
+            initial("gathering", "採取", "野山で暮らしに役立つ素材を集める。", 5, 40, 100, 1, 2));
 
     /** 承認済みの労働素材を、労働IDに対応付ける。 */
     private static Work initial(String id, String name, String description, int hours,

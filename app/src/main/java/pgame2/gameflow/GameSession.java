@@ -2,6 +2,8 @@ package pgame2.gameflow;
 
 import java.util.ArrayList;
 import java.math.BigDecimal;
+import pgame2.dungeon.DungeonRun;
+import pgame2.dungeon.DungeonRun.Room;
 import pgame2.common.Modifier;
 import static pgame2.effect.EffectTarget.*;
 import java.util.List;
@@ -9,6 +11,11 @@ import java.util.random.RandomGenerator;
 import pgame2.battle.SimpleBattle;
 import pgame2.battle.AutoBattle;
 import pgame2.battle.BattleStats;
+import pgame2.battle.BattleAbilities;
+import pgame2.battle.BattleEncounter;
+import pgame2.battle.BattleFighter;
+import pgame2.battle.BattleStrategy;
+import pgame2.battle.EnemyCatalog;
 import pgame2.event.SituationEvents;
 import pgame2.common.ModifierContext;
 import pgame2.effect.EffectTarget;
@@ -59,10 +66,23 @@ public class GameSession {
     private final RandomGenerator random;
     /** 日替わり労働の抽選元。検証時には他の抽選から分離できる。 */
     private final RandomGenerator workRandom;
+    /** 地下水路の配置用乱数。 */
+    private final RandomGenerator layoutRandom;
+    /** 初めて入口を開くまでは未抽選。 */
+    private DungeonRun dungeon;
+    /** 翌日以降も残る踏破印。 */
+    private boolean conquered;
+    /** 出発時の残り時間。 */
+    private int departureHours;
+
     /** 簡易戦闘の処理。 */
     private final SimpleBattle battle = new SimpleBattle();
     /** 主人公の戦闘能力。鍛錬時に更新する。 */
     private BattleStats battleStats = BattleStats.INITIAL;
+    /** 戦法選択から結果確認まで保持する遭遇情報。 */
+    private BattleEncounter pendingEncounter;
+    /** 直近の戦闘による通常HP損失。 */
+    private int lastBattleHpLoss;
     /** 結果確認を待っている戦闘。 */
     private AutoBattle pendingBattle;
     /** 状況変化の管理。 */
@@ -81,6 +101,12 @@ public class GameSession {
 
     /** 労働候補の抽選を独立して再現するための注入口。 */
     public GameSession(RandomGenerator random, RandomGenerator workRandom) {
+        this(random, workRandom, RandomGenerator.getDefault());
+    }
+
+    /** 配置の抽選を本番と切り離す。 */
+    public GameSession(RandomGenerator random, RandomGenerator workRandom, RandomGenerator layoutRandom) {
+        this.layoutRandom = layoutRandom;
         this.random = random;
         this.workRandom = workRandom;
         plun = 100;
@@ -159,7 +185,7 @@ public class GameSession {
                 ? "" : "実行可能な労働がありません";
         if (action == Action.TRAIN) return trainingUnavailableReason(TrainingAbility.WORK_EFFICIENCY, action.hours);
         if (isGameOver()) return "ゲームオーバーです";
-        if (pendingBattle != null) return "戦闘結果を確認してください";
+        if (townBlocked()) return "戦闘または探索を終えてください";
         Effects effect = effects(action);
         if (BigDecimal.valueOf(hours).compareTo(effect.hours()) < 0
                 && !(hours > 0 && items.allowsOvertime())) return "時間が足りません";
@@ -231,13 +257,13 @@ public class GameSession {
         int duration = items.allowsOvertime() ? Math.min(hours, work.hours()) : work.hours();
         return new WorkPreview(duration, hp - hpAfter,
                 Modifier.floor(BigDecimal.valueOf(plun).add(effect.plun())) - plun,
-                Modifier.probability(calculate(BATTLE_CHANCE, work.battleChance())));
+                work.danger() == 0 ? 0 : Modifier.probability(calculate(BATTLE_CHANCE, work.battleChance())));
     }
 
     /** 候補・資源・戦闘待ちを開始直前にも検証する。 */
     public String workUnavailableReason(Work work) {
         if (isGameOver()) return "ゲームオーバーです";
-        if (pendingBattle != null) return "戦闘結果を確認してください";
+        if (townBlocked()) return "戦闘または探索を終えてください";
         if (work == null) return "労働を選択してください";
         if (!dailyWork.contains(work)) return "本日の候補ではありません";
         if (hours < work.hours() && !(hours > 0 && items.allowsOvertime())) return "時間が足りません";
@@ -254,10 +280,12 @@ public class GameSession {
         hp -= preview.hpCost();
         changePlun(BigDecimal.valueOf(preview.reward()));
         battleMessage = "";
+        lastBattleHpLoss = 0;
         boolean encountered = work.danger() > 0 && battle.occurs(random, BigDecimal.valueOf(preview.battleChance()));
         if (encountered) {
-            pendingBattle = new AutoBattle(battleStats, BattleStats.INITIAL);
-            battleMessage = "帰り道でトカゲ戦士に遭遇した！";
+            var enemy = EnemyCatalog.draw(work.danger(), random);
+            pendingEncounter = new BattleEncounter(new BattleFighter("主人公", hp, battleStats, BattleAbilities.NONE), maxHp, enemy);
+            battleMessage = "帰り道で" + enemy.fighter().name() + "に遭遇した！";
         }
         WorkResult result = new WorkResult(work, day, preview.hours(), preview.hpCost(), preview.reward(), encountered);
         items.workCompleted();
@@ -293,7 +321,7 @@ public class GameSession {
     public String trainingUnavailableReason(TrainingAbility ability, int duration) {
         if (ability == null) return "能力を選択してください";
         if (isGameOver()) return "ゲームオーバーです";
-        if (pendingBattle != null) return "戦闘結果を確認してください";
+        if (townBlocked()) return "戦闘または探索を終えてください";
         if (duration < 1) return "1時間以上を指定してください";
         if (duration > hours || duration > getDailyHours()) return "時間が足りません";
         return "";
@@ -324,7 +352,7 @@ public class GameSession {
 
     /** 死亡判定を優先し、実行可能な行動がなくなったら日を終了する。 */
     public boolean shouldEndDay() {
-        if (isGameOver() || pendingBattle != null) return false;
+        if (isGameOver() || townBlocked()) return false;
         if (trainingUnavailableReason(TrainingAbility.WORK_EFFICIENCY, 1).isEmpty()) return false;
         for (Action action : Action.values()) {
             if (unavailableReason(action).isEmpty()) return false;
@@ -335,7 +363,7 @@ public class GameSession {
     /** 当日の期限判定後、翌日の状況と日次効果を適用する。 */
     public void nextDay() {
         if (isGameOver()) throw new IllegalStateException("ゲームオーバー後は翌日に進めません");
-        if (pendingBattle != null) throw new IllegalStateException("戦闘結果を確認してください");
+        if (townBlocked()) throw new IllegalStateException("戦闘または探索を終えてください");
         finishDay();
         if (isGameOver()) return;
         day++;
@@ -344,6 +372,7 @@ public class GameSession {
 
     /** 開催状態を切り替えてから朝の効果と予告を適用する。 */
     private void beginDay() {
+        dungeon = null;
         String notice = events.startDay(day);
         if (!notice.isEmpty()) notices.add(notice.strip());
         List<Work> pool = new ArrayList<>(Work.CATALOG);
@@ -446,7 +475,7 @@ public class GameSession {
     /** 支払い直前にも購入可否を確認する。 */
     public String purchaseUnavailableReason(Item item) {
         if (isGameOver()) return "ゲームオーバーです";
-        if (pendingBattle != null) return "戦闘結果を確認してください";
+        if (townBlocked()) return "戦闘または探索を終えてください";
         if (owns(item)) return "購入済みです";
         if (!shopItems(item.traveler()).contains(item)) return "この商品は販売されていません";
         if (plun < item.price()) return "プルンが足りません";
@@ -465,12 +494,118 @@ public class GameSession {
     public BattleStats getBattleStats() { return battleStats; }
     public AutoBattle getPendingBattle() { return pendingBattle; }
 
-    /** 勝敗の確認後に進行を解放する。通常HP・報酬には影響しない。 */
+    public BattleEncounter getPendingEncounter() { return pendingEncounter; }
+    public boolean hasPendingEncounter() { return pendingEncounter != null; }
+    public int getLastBattleHpLoss() { return lastBattleHpLoss; }
+
+    /** 戦法を確定し、本番開始または累積消費に含めないプルン放棄を実行する。 */
+    public void chooseBattleStrategy(BattleStrategy strategy) {
+        if (pendingEncounter == null || pendingBattle != null)
+            throw new IllegalStateException("戦法を選択できる遭遇がありません");
+        if (!pendingEncounter.canChoose(strategy)) throw new IllegalArgumentException("選択できない戦法です");
+        if (strategy == BattleStrategy.ABANDON_PLUN) {
+            int before = plun;
+            plun = BattleStrategy.plunAfterAvoidance(plun);
+            battleMessage = pendingEncounter.enemy().fighter().name() + "との戦闘を回避した。"
+                    + (before - plun) + " PLNを放棄。通常HP損失 0。";
+            pendingEncounter = null;
+        } else {
+            pendingBattle = pendingEncounter.start(strategy, random);
+        }
+    }
+
+    /** 終了結果を一度だけ通常HPへ反映して、ゲーム進行を解放する。 */
     public void confirmBattleResult() {
         if (pendingBattle == null || !pendingBattle.isFinished())
             throw new IllegalStateException("戦闘が終了していません");
-        battleMessage = pendingBattle.playerWon() ? "トカゲ戦士との戦闘に勝利した！" : "トカゲ戦士との戦闘に敗北した。";
+        int after = pendingEncounter.player().normalHpAfter(pendingBattle.playerHp(), pendingEncounter.normalMaxHp());
+        lastBattleHpLoss = pendingEncounter.player().normalHp() - after;
+        hp = after;
+        String result = switch (pendingBattle.outcome()) {
+            case VICTORY -> "勝利した！";
+            case DEFEAT -> "敗北した。";
+            case ESCAPED -> "逃走に成功した。";
+            case DRAW -> "引き分け。互いの実力を認め、軽くハグして帰宅した。";
+            case ONGOING -> throw new IllegalStateException("戦闘が終了していません");
+        };
+        battleMessage = pendingEncounter.enemy().fighter().name() + "との戦闘：" + result
+                + " 通常HP損失 " + lastBattleHpLoss + "。";
+        var outcome = pendingBattle.outcome();
         pendingBattle = null;
+        pendingEncounter = null;
+        if (dungeon != null && dungeon.active()) {
+            int before = dungeon.cargo();
+            settleDungeon(dungeon.resolve(outcome, hp, hours));
+            battleMessage += " 荷物 " + before + " → " + dungeon.cargo() + " PLN";
+        }
+    }
+
+    /** 戦闘中と探索の階の間は町へ戻れない。 */
+    private boolean townBlocked() {
+        return hasPendingEncounter() || dungeon != null && dungeon.active();
+    }
+
+    public boolean dungeonUsed() { return dungeon != null && dungeon.used(); }
+    public boolean conquered() { return conquered; }
+
+    /** 入口の開き直しでは配置を変更しない。 */
+    public DungeonRun dungeon() {
+        if (dungeon == null) dungeon = DungeonRun.open(layoutRandom);
+        return dungeon;
+    }
+
+    /** 砂時計の時間特例は適用しない。 */
+    public String dungeonUnavailableReason() {
+        if (isGameOver()) return "通常HPがありません";
+        if (hasPendingEncounter()) return "戦闘中です";
+        if (dungeon != null && dungeon.finished()) return "本日は挑戦済みです";
+        if (hours < DungeonRun.HOURS) return "残り時間が2時間未満です";
+        if (getBattleStats().toughness() <= 0) return "タフさが必要です";
+        return "";
+    }
+
+    /** 予測と本番は同じ配置と現在能力を使う。 */
+    public BattleEncounter previewDungeon(Room room) {
+        return new BattleEncounter(new BattleFighter("主人公", hp, getBattleStats(), BattleAbilities.NONE),
+                maxHp, dungeon().enemies().get(room));
+    }
+
+    /** 戦法・道の検証後に時間と挑戦権を使う。 */
+    public void startDungeonBattle(Room room, BattleStrategy strategy) {
+        String reason = dungeonUnavailableReason();
+        if (!reason.isEmpty()) throw new IllegalStateException(reason);
+        BattleEncounter encounter = previewDungeon(room);
+        DungeonRun next = dungeon.start(room, hp);
+        AutoBattle fight = encounter.start(strategy, random);
+        if (!dungeon.used()) departureHours = hours;
+        dungeon = next;
+        hours -= DungeonRun.HOURS;
+        pendingEncounter = encounter;
+        pendingBattle = fight;
+    }
+
+    /** 自主帰還で荷物を確定する。 */
+    public void returnFromDungeon() {
+        settleDungeon(dungeon().leave());
+    }
+
+    /** 帰還時だけ所持金を増やし、生活費の支払い前に目標を判定する。 */
+    private void settleDungeon(DungeonRun next) {
+        dungeon = next;
+        if (!next.finished()) return;
+        conquered |= next.cleared();
+        if (next.cargo() > 0) {
+            changePlun(BigDecimal.valueOf(next.cargo()));
+            evaluateObjective(false);
+        }
+    }
+
+    /** 結果画面と行動ログで共有する精算内容。 */
+    public String dungeonSummary() {
+        if (dungeon == null || !dungeon.finished()) throw new IllegalStateException("探索が未精算です");
+        return (dungeon.cleared() ? "地下水路踏破" : isGameOver() ? "探索中に力尽きた" : "地下水路から帰還")
+                + "　持ち帰り " + dungeon.cargo() + " PLN　通常HP " + dungeon.startHp() + " → " + hp
+                + "　使用 " + (departureHours - hours) + "時間";
     }
 
     public String getBattleMessage() { return battleMessage; }
